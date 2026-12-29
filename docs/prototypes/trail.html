@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>시제품 C · 지난 판의 내가 벽</title>
+<link rel="stylesheet" href="style.css"><h1>시제품 C · 지난 판의 내가 벽</h1>
+<p>왼쪽 끝 칸을 눌러 출발하고, 이웃 칸을 이어 눌러 오른쪽 끝까지 건넌다. 걸어온 길은 다음 판의 벽이 된다.</p>
+<div class="grid" id="g" style="grid-template-columns:repeat(7,2.6rem)"></div><p id="m" role="status"></p><button id="r">처음부터</button>
+<script type="module">
+const N = 7, $ = (i) => document.getElementById(i)
+let walls = new Set(), path = [], n = 0
+function tap(k) {
+  const x = k % N, last = path.at(-1)
+  if (walls.has(k) || path.includes(k)) return
+  if (last === undefined ? x !== 0 : Math.abs(x - (last % N)) + Math.abs(Math.floor(k / N) - Math.floor(last / N)) !== 1) return
+  path.push(k)
+  if (x === N - 1) { path.forEach((p) => walls.add(p)); path = []; n++ }
+  draw()
+}
+function draw() {
+  $('g').replaceChildren(...Array.from({ length: N * N }, (_, k) => {
+    const b = document.createElement('button')
+    b.className = walls.has(k) ? 'wall' : ''; b.textContent = path.at(-1) === k ? '☻' : path.includes(k) ? '·' : ''
+    b.setAttribute('aria-label', `${Math.floor(k / N) + 1}행 ${(k % N) + 1}열`); b.onclick = () => tap(k)
+    return b
+  }))
+  $('m').textContent = `${n}번 건넜다`
+}
+$('r').onclick = () => { walls = new Set(); path = []; n = 0; draw() }
+draw()
+</script></html>

@@ -1,0 +1,22 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>시제품 B · 거짓말하는 비교 함수</title>
+<link rel="stylesheet" href="style.css"><h1>시제품 B · 거짓말하는 비교 함수</h1>
+<p>정렬 알고리즘이 두 카드 중 무엇이 작은지 묻는다. 거짓말을 섞어서 <b id="g"></b> 카드를 맨 앞에 세운다.</p>
+<p id="q" style="font-size:1.6rem"></p><div class="row"><button id="y">왼쪽이 작다</button><button id="n">오른쪽이 작다</button></div>
+<p id="m" role="status"></p><button id="r">새 판</button>
+<script type="module">
+import { mergeSort } from './comparator.mjs'
+const $ = (i) => document.getElementById(i)
+let it, s, goal, lies
+function show() {
+  $('q').textContent = s.done ? s.value.join(' ') : `${s.value[0]}  ?  ${s.value[1]}`
+  $('m').textContent = s.done ? `${s.value[0] === goal ? '성공' : '실패'} · 거짓말 ${lies}번` : ''
+}
+const say = (v) => { if (s.done) return; if (v !== s.value[0] < s.value[1]) lies++; s = it.next(v); show() }
+function start() {
+  const c = [1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5)
+  goal = 4 + Math.floor(Math.random() * 4); lies = 0; it = mergeSort(c); s = it.next()
+  $('g').textContent = goal; show()
+}
+$('y').onclick = () => say(true); $('n').onclick = () => say(false); $('r').onclick = start
+start()
+</script></html>

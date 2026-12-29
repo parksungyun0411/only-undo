@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>시제품 A · 되돌리기만</title>
+<link rel="stylesheet" href="style.css"><h1>시제품 A · 되돌리기만</h1>
+<p>앞사람이 졌다. 기록에서 줄을 지워 S가 F에서 끝나게 한다. <span id="k"></span></p>
+<div class="grid" id="g"></div><div class="row" id="t"></div><p id="m" role="status"></p><button id="n">다음 판</button>
+<script type="module">
+import { run, LEVELS, ARROW } from './undo.mjs'
+let lv = 0, un = new Set()
+const $ = (i) => document.getElementById(i)
+function draw() {
+  const L = LEVELS[lv], r = run(L.map, L.tape, un)
+  $('k').textContent = `${L.k}번까지 되돌릴 수 있다.`
+  $('g').style.gridTemplateColumns = `repeat(${L.map[0].length},2.6rem)`
+  $('g').replaceChildren(...L.map.flatMap((row, y) => [...row].map((c, x) => {
+    const d = document.createElement('div')
+    d.className = c === '#' ? 'wall' : c === 'o' ? 'pit' : ''
+    const steps = r.path.flatMap(([a, b], i) => (a === x && b === y ? [i] : []))
+    d.textContent = r.x === x && r.y === y ? '☻' : 'SFo#'.includes(c) ? c : steps.length ? '·' : ''
+    return d
+  })))
+  $('t').replaceChildren(...[...L.tape].map((c, i) => {
+    const b = document.createElement('button')
+    b.textContent = ARROW[c]; b.setAttribute('aria-pressed', un.has(i))
+    b.onclick = () => { un.has(i) ? un.delete(i) : un.size < L.k && un.add(i); draw() }
+    return b
+  }))
+  $('m').textContent = r.end === 'win' ? '이겼다' : r.end === 'pit' ? '구덩이에 빠졌다' : '깃발에서 끝나지 않았다'
+}
+$('n').onclick = () => { lv = (lv + 1) % LEVELS.length; un = new Set(); draw() }
+draw()
+</script></html>

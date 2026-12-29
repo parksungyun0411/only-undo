@@ -1,0 +1,8 @@
+/* 시제품 세 개가 같이 쓰는 최소 스타일. 본 게임과는 무관하다. */
+body{font:16px/1.6 system-ui,sans-serif;max-width:40rem;margin:1.5rem auto;padding:0 1rem;color:#1c2321;background:#f4f5f2}
+.grid{display:inline-grid;gap:2px;margin:.5rem 0}
+.grid>*{width:2.6rem;height:2.6rem;display:grid;place-items:center;background:#fff;border:1px solid #b9c2bd;font:inherit;padding:0}
+.wall{background:#1c2321!important;color:#fff}.pit{background:#8a938e!important}
+.row{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}
+button{font:inherit;min-width:2.75rem;min-height:2.75rem;cursor:pointer}
+button[aria-pressed=true]{text-decoration:line-through;opacity:.45}

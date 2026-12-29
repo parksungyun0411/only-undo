@@ -1,0 +1,12 @@
+{
+  "name": "only-undo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "할 수 있는 일이 되돌리기 하나뿐인 퍼즐 게임",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/"
+  }
+}
