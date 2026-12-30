@@ -70,7 +70,8 @@ npm test         # node --test, 설치할 것 없음
 브라우저 자동 플레이는 저장소 밖에 Playwright 를 설치해서 돌립니다.
 
 ```sh
-mkdir -p /tmp/pw && cd /tmp/pw && npm init -y && npm i playwright && npx playwright install chromium
+npm start &      # 다른 터미널에서 켜도 됩니다
+(mkdir -p /tmp/pw && cd /tmp/pw && npm init -y && npm i playwright && npx playwright install chromium)
 PLAYWRIGHT=/tmp/pw/node_modules/playwright/index.mjs node tools/e2e.mjs http://localhost:8000/
 ```
 
