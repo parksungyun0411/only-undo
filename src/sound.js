@@ -8,7 +8,7 @@ function audio() {
   // 브라우저는 사용자가 한 번 누르기 전에는 소리를 막는다. 그 전에는 만들지도 않는다.
   if (!on || navigator.userActivation?.hasBeenActive === false) return null
   ctx ??= new AudioContext()
-  if (ctx.state === 'suspended') ctx.resume()
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {}) // 새로 고치거나 떠나면 거부된다
   return ctx
 }
 
