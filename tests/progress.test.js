@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { LEVELS } from '../src/levels.js'
+import { ROLL, better, isOpen, isPerfect, mark, nextLevel, openSave, parseSave, refund, shareText, today } from '../src/progress.js'
+
+const memory = (text = null) => ({ text, getItem() { return this.text }, setItem(_, v) { this.text = v } })
+const doneUpTo = (last) => Object.fromEntries(LEVELS.filter((l) => l.id >= last).map((l) => [l.id, { presses: 1, hints: 0 }]))
+
+describe('저장', () => {
+  it('쓴 것을 그대로 다시 읽는다', () => {
+    const storage = memory()
+    const a = openSave(storage)
+    a.data.done[40] = { presses: 1, hints: 0 }
+    a.data.sound = false
+    a.data.daily['2026-12-30'] = { presses: 4, hints: 1, marks: ['✕', '⚑'] }
+    a.write()
+    assert.deepEqual(openSave(storage).data, a.data)
+  })
+  it('깨진 저장 내용은 버리고 쓸 수 있는 것만 남긴다', () => {
+    for (const bad of [null, '', '{', '[]', '3', 'null']) assert.deepEqual(parseSave(bad).done, {})
+    const d = parseSave(JSON.stringify({ lang: 'fr', best: -1, presses: 'x', done: { 40: { presses: 2, hints: 0 }, 41: { presses: 1, hints: 0 }, 39: { presses: 'a', hints: 0 }, 38: null }, daily: { 어제: { presses: 1, hints: 0, marks: [] }, '2026-01-01': { presses: 1, hints: 0 } } }))
+    assert.deepEqual([d.lang, d.best, d.presses, Object.keys(d.done), d.daily], [null, 0, 0, ['40'], {}])
+  })
+  it('저장소가 막혀 있어도 게임은 돌아간다', () => {
+    const blocked = { getItem() { throw new Error('막힘') }, setItem() { throw new Error('막힘') } }
+    for (const storage of [blocked, null]) {
+      const s = openSave(storage)
+      assert.doesNotThrow(() => s.write())
+      assert.equal(s.data.sound, true)
+    }
+  })
+})
+
+describe('진행', () => {
+  it('처음에는 세 판만 열려 있다', () => {
+    assert.deepEqual(LEVELS.filter((l) => isOpen({}, l.id)).map((l) => l.id), [40, 39, 38])
+    assert.equal(nextLevel({}), 40)
+  })
+  it('한 판을 건너뛰어도 그 뒤가 열린다', () => {
+    const done = { 39: { presses: 1, hints: 0 } }
+    assert.deepEqual(LEVELS.filter((l) => isOpen(done, l.id)).map((l) => l.id), [40, 39, 38, 37])
+    assert.equal(nextLevel(done), 40)
+  })
+  it('끝까지 가면 모두 열리고 다음 판은 없다', () => {
+    const done = doneUpTo(1)
+    assert.equal(nextLevel(done), null)
+    assert.ok(LEVELS.every((l) => isOpen(done, l.id)))
+  })
+  it('다시 풀면 더 나은 기록만 남는다', () => {
+    const a = { presses: 2, hints: 1 }, b = { presses: 5, hints: 0 }, c = { presses: 3, hints: 0 }
+    assert.equal(better(undefined, a), a)
+    assert.equal(better(a, b), b, '힌트를 안 쓴 쪽이 낫다')
+    assert.equal(better(b, c), c)
+    assert.equal(better(c, b), c)
+  })
+  it('최소 횟수로, 힌트 없이 풀어야 단번에다', () => {
+    assert.equal(isPerfect({ k: 2 }, { presses: 2, hints: 0 }), true)
+    assert.equal(isPerfect({ k: 2 }, { presses: 3, hints: 0 }), false)
+    assert.equal(isPerfect({ k: 2 }, { presses: 2, hints: 1 }), false)
+  })
+  it('끝없는 패배에서 헛손질 없이 이기면 테이프가 한 칸 는다', () => assert.equal(refund(ROLL - 2, 2), ROLL + 1))
+})
+
+describe('공유', () => {
+  it('시도마다 거리만 적어서 풀이가 드러나지 않는다', () => {
+    assert.equal(mark({ end: 'win', at: -1, miss: 0 }), '⚑')
+    assert.equal(mark({ end: 'pit', at: 3, miss: 2 }), '✕')
+    assert.equal(mark({ end: 'off', at: -1, miss: 14 }), '9')
+  })
+  it('빈 줄은 빼고, 시도가 많으면 가운데를 줄인다', () => {
+    assert.equal(shareText({ title: '가', head: '나', marks: [], foot: '', url: 'u' }), '가 · 나\nu')
+    const text = shareText({ title: '가', head: '나', marks: Array(50).fill('1'), foot: '다', url: 'u' })
+    assert.equal(text.split('\n')[1].split(' ').length, 24)
+    assert.ok(text.includes('…'))
+  })
+  it('날짜는 기기의 달력을 따른다', () => assert.equal(today(new Date(2027, 0, 5, 23, 59)), '2027-01-05'))
+})
