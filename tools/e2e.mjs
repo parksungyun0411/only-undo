@@ -17,7 +17,8 @@ const only = process.env.ONLY?.split(',') // 예: ONLY=3,4 로 일부 단계만
 async function visit({ width = 390, height = 780, ...rest } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: 'ko-KR', deviceScaleFactor: 2, ...rest })
   const page = await context.newPage()
-  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(m.text()))
+  // chrome:// 는 페이지가 아니라 Playwright 가 Firefox 안에 넣은 코드의 경고다
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.location().url.startsWith('chrome://') && problems.push(m.text()))
   page.on('pageerror', (e) => problems.push(String(e)))
   page.on('request', (r) => !r.url().startsWith(base) && !r.url().startsWith('data:') && problems.push(`밖으로 나간 요청 ${r.url()}`))
   await page.goto(base)
@@ -27,6 +28,36 @@ const snap = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.
 const settled = (page) => page.waitForSelector('.play.settled', { timeout: 15000 })
 const opened = async (page, name) => { await page.getByRole('heading', { name, exact: true }).waitFor(); await settled(page) }
 const noOverflow = async (page, what) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what}: 가로로 넘친다`)
+/** 실제로 그려진 번호를 잰다. 빠지거나, 서로 겹치거나, 말이나 벽에 걸치면 실패한다. */
+let smallest = Infinity
+async function readable(page, what) {
+  const { shown, ran, hits, px } = await page.evaluate(() => {
+    // getBoundingClientRect 는 Firefox 에서만 테두리까지 넣으므로, 테두리를 뺀 모양을 화면 좌표로 옮겨 잰다
+    const box = (node) => { const b = node.getBBox(); const m = node.getScreenCTM(); return { left: m.e + b.x * m.a, right: m.e + (b.x + b.width) * m.a, top: m.f + b.y * m.d, bottom: m.f + (b.y + b.height) * m.d } }
+    const board = document.querySelector('.board')
+    const scale = board.getScreenCTM().a
+    const origin = board.getScreenCTM().f
+    const texts = [...document.querySelectorAll('.numbers text')].map((node) => {
+      // 글자 상자에는 브라우저마다 다른 빈칸이 붙는다. 첫 글자의 시작과 끝 글자의 끝, 숫자의 높이만 본다
+      const base = origin + Number(node.getAttribute('y')) * scale
+      const x = (at) => node.getScreenCTM().e + at.x * scale
+      return { name: node.textContent, left: x(node.getStartPositionOfChar(0)), right: x(node.getEndPositionOfChar(node.getNumberOfChars() - 1)), top: base - 6.6 * scale, bottom: base }
+    })
+    const solid = [...document.querySelectorAll('.wall rect, .piece .body > :first-child')].map((node) => ({ name: node.tagName, ...box(node) }))
+    const hit = (a, b, slack) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > slack && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > slack
+    // 둥근 말은 네모 상자의 모서리가 비어 있으므로 원으로 잰다
+    const round = (a, b) => { const [x, y, r] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2, (b.right - b.left) / 2]; return Math.hypot(x - Math.max(a.left, Math.min(x, a.right)), y - Math.max(a.top, Math.min(y, a.bottom))) < r - 0.5 }
+    return {
+      shown: [...document.querySelectorAll('.numbers tspan')].map((n) => Number(n.dataset.line) + 1).sort((a, b) => a - b).join(),
+      ran: [...document.querySelectorAll('.line')].flatMap((b, i) => (['live', 'death'].includes(b.dataset.state) && b.querySelector(':scope > .icon') ? [i + 1] : [])).join(),
+      hits: texts.flatMap((a, i) => [...texts.slice(0, i).filter((b) => hit(a, b, 0.3)), ...solid.filter((b) => (b.name === 'circle' ? round(a, b) : hit(a, b, 0.5)))].map((b) => `${a.name} / ${b.name}`)),
+      px: 9.5 * scale,
+    }
+  })
+  assert.deepEqual(hits, [], `${what}: 번호가 겹친다`)
+  assert.equal(shown, ran, `${what}: 실행된 번호가 모두 지도에 있어야 한다`)
+  smallest = Math.min(smallest, px)
+}
 const answer = (def) => solve(parseLevel(def)).solutions[0]
 async function win(page, picked) {
   for (const i of picked) await page.locator('.line').nth(i).click()
@@ -41,8 +72,11 @@ if (!only || only.includes('1')) {
   for (const def of LEVELS) {
     await opened(page, `${def.id}번째 패배`)
     assert.equal(await page.locator('.play.is-won').count(), 0, `${def.id}번이 이긴 채로 시작한다`)
+    await readable(page, `${def.id}번 처음`)
     if (def.id === 26) await snap(page, 'play')
     await win(page, answer(def))
+    await page.waitForTimeout(700) // 이긴 말이 뛰는 동안에는 재지 않는다
+    await readable(page, `${def.id}번 이긴 뒤`)
     if (def.id === 36) await snap(page, 'won')
     await page.click('.row.main')
   }
@@ -77,6 +111,11 @@ if (!only || only.includes('2')) {
   await page.locator('.line').nth(8).click()
   await page.locator('.line').nth(9).click()
   assert.match(await page.locator('.report').textContent(), /되돌리기를 다 썼다/)
+  await page.reload() // 새로 고쳐도 누른 횟수는 이어서 센다
+  await opened(page, '29번째 패배')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage['only-undo']).tries[29].presses), 2)
+  await page.locator('.line').nth(7).click()
+  await page.locator('.line').nth(8).click()
   await page.getByRole('button', { name: '2개를 되돌렸다' }).click()
   assert.equal(await page.locator('.line[aria-pressed=true]').count(), 0)
   for (let i = 0; i < 2; i++) {
@@ -84,7 +123,7 @@ if (!only || only.includes('2')) {
     await page.locator('.line.hinted').click()
   }
   await page.waitForSelector('.play.settled.is-won')
-  assert.match(await page.locator('.report').textContent(), /힌트 2번/)
+  assert.match(await page.locator('.report').textContent(), /^6번 눌러서 되돌렸다. 힌트 2번/)
   await page.goto(`${base}#3`)
   await page.waitForSelector('.list')
   console.log('안내 문구, 힌트만으로 풀기, 잠긴 판 막기 확인')
@@ -129,6 +168,11 @@ if (!only || only.includes('4')) {
   await page.getByRole('button', { name: /결과를 혼자 봤다/ }).tap()
   const text = await page.evaluate(() => window.copied)
   assert.match(text, /^되돌리기만 · 오늘의 패배 \d{4}-\d{2}-\d{2}\n.*⚑\n되돌리기 \d번 · 힌트 0번\nhttp.*#daily$/)
+  await page.reload()
+  await settled(page)
+  await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
+  await page.getByRole('button', { name: /결과를 혼자 봤다/ }).tap()
+  assert.equal(await page.evaluate(() => window.copied), text, '다시 들어와도 처음 푼 결과를 복사할 수 있다')
   await page.evaluate(() => { Math.random = () => 0.5 }) // 회차 이름을 고정해서 어떤 판이 나올지 알 수 있게 한다
   const round = (0.5).toString(36).slice(2, 8)
   await page.goto(`${base}#endless`)
@@ -141,8 +185,20 @@ if (!only || only.includes('4')) {
   }
   // 이제 일부러 테이프를 다 쓴다: 지웠다 살리기를 되풀이하면 한 번에 한 칸씩 준다
   await opened(page, '끝없는 패배 13판째')
+  const left = async () => Number((await page.locator('.tickets').textContent()).match(/테이프 (\d+)칸/)[1])
+  const before = await left()
+  await page.locator('.line:not([data-state=void])').first().tap()
+  await page.reload()
+  await opened(page, '끝없는 패배 13판째')
+  assert.equal(await left(), before - 1, '새로 고쳐도 쓴 테이프는 돌아오지 않는다')
   const free = await page.evaluate(() => [...document.querySelectorAll('.line')].findIndex((b) => b.dataset.state === 'death' || b.dataset.state === 'live'))
-  while (await page.locator('.line:enabled').count()) await page.locator('.line').nth(free).tap()
+  while (await page.locator('.line:enabled').count()) {
+    const n = await left()
+    assert.ok(await page.locator('.strip:not(.used)').count() <= n, '쓸 수 있는 칸 그림은 남은 테이프보다 많을 수 없다')
+    assert.equal(await page.getByRole('button', { name: /막혔다/ }).isDisabled(), n <= 3, `테이프 ${n}칸에서 힌트`)
+    await page.locator('.line').nth(free).tap()
+  }
+  assert.equal(await page.locator('.strip:not(.used)').count(), 0, '테이프가 0칸이면 쓸 수 있는 칸도 없다')
   await page.getByRole('button', { name: /테이프를 다 썼다/ }).tap()
   await page.getByRole('heading', { name: '끝없는 패배 1판째', exact: true }).waitFor()
   await page.goto(base)
@@ -164,12 +220,14 @@ if (!only || only.includes('5')) {
     await page.goto(`${base}#${id}`)
     await settled(page)
     await noOverflow(page, `${id}번`)
+    await readable(page, `320px ${id}번`)
     const small = await page.evaluate(() => [...document.querySelectorAll('.line, .row')].filter((b) => { const r = b.getBoundingClientRect(); return r.width < 40 || r.height < 44 }).length)
     assert.equal(small, 0, `${id}번: 작은 버튼`)
   }
   await page.goto(`${base}#list`)
   await noOverflow(page, '판 고르기')
-  console.log('320px 에서 40판 확인')
+  assert.ok(smallest >= 9, `가장 작은 번호가 ${smallest}px 이다`)
+  console.log(`320px 에서 40판 확인, 지도 번호는 가장 작아도 ${smallest.toFixed(1)}px`)
   await page.context().close()
 }
 
@@ -216,7 +274,11 @@ if (!only || only.includes('6')) {
   await win(page, [second])
   await win(other, answer(LEVELS.find((l) => l.id === 38)))
   assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage['only-undo']).done)), ['36', '38', '39', '40'], '두 탭의 진행이 모두 남는다')
-  console.log('끼어들기, 단축키, 탭 두 개 확인')
+  await page.addInitScript(() => { delete Array.prototype.with })
+  await page.reload()
+  await page.getByText(/브라우저가 오래된 것입니다/).waitFor()
+  assert.equal(await page.locator('button').count(), 0, '오래된 브라우저에서는 안내만 보인다')
+  console.log('끼어들기, 단축키, 탭 두 개, 오래된 브라우저 안내 확인')
   await page.context().close()
 }
 
