@@ -1,0 +1,220 @@
+// 화면 전환. 주소의 # 뒤가 곧 화면이라서 브라우저의 뒤로 가기도 되돌리기로 동작한다.
+import { dotText, el, undoIcon, undoRow } from './dom.js'
+import { generate } from './generate.js'
+import { TEXT, say } from './i18n.js'
+import { CHAPTERS, LEVELS, dailySpec, endlessSpec } from './levels.js'
+import { createPlay } from './play.js'
+import { HINT_COST, ROLL, better, isOpen, isPerfect, nextLevel, openSave, refund, shareText, today } from './progress.js'
+import { setSound } from './sound.js'
+
+const sheet = document.getElementById('sheet')
+const status = document.getElementById('say')
+let storage = null
+try { storage = window.localStorage } catch { /* 접근 자체가 막힌 환경 */ }
+const save = openSave(storage)
+const { data } = save
+data.lang ??= navigator.language?.startsWith('ko') ? 'ko' : 'en'
+setSound(data.sound)
+
+const t = (key, vars) => say(data.lang, key, vars)
+const announce = (text) => { status.textContent = text }
+const go = (hash) => { location.hash = hash }
+const url = () => location.href.split('#')[0]
+const store = () => save.write()
+
+let play = null
+let endless = null // { run, n, roll }
+
+/** 이 화면의 기록: 설정과 이동도 모두 되돌리기 줄이다. */
+const soundRow = () => undoRow(t(data.sound ? 'row.sound' : 'row.muted'), t(data.sound ? 'row.sound.do' : 'row.muted.do'), (e) => {
+  data.sound = !data.sound
+  setSound(data.sound)
+  store()
+  const next = soundRow()
+  e.currentTarget.replaceWith(next)
+  next.focus()
+})
+const langRow = () => undoRow(t('row.lang'), t('row.lang.do'), () => {
+  data.lang = data.lang === 'ko' ? 'en' : 'ko'
+  store()
+  render()
+}, { lang: data.lang === 'ko' ? 'en' : 'ko' })
+const homeRow = () => undoRow(t('row.home'), t('row.home.do'), () => go(''))
+
+function shareRow(text) {
+  const row = undoRow(t('row.share'), t('row.share.do'), async () => {
+    const what = row.querySelector('.what')
+    try {
+      await navigator.clipboard.writeText(text)
+      what.textContent = t('row.shared')
+    } catch {
+      what.textContent = t('row.shareFail')
+      if (!row.nextElementSibling?.matches('.share')) row.after(el('textarea', { class: 'share', readonly: true, rows: 4, 'aria-label': t('row.share.do') }, text))
+    }
+    announce(what.textContent)
+  })
+  return row
+}
+
+function show(...nodes) {
+  sheet.replaceChildren(...nodes)
+  document.documentElement.lang = data.lang
+  document.title = t('title')
+}
+
+function title() {
+  const left = LEVELS.filter((l) => !data.done[l.id]).length
+  const next = nextLevel(data.done)
+  const date = today()
+  const start = () => (next ? go(next) : go('list'))
+  const big = undoRow(t(left ? 'title.lead' : 'title.done', { n: left }).split('\n').at(-1), left && left < LEVELS.length ? t('title.resume', { n: next }) : t('title.go'), start, { class: 'main' })
+  show(el('section', { class: 'title' },
+    el('p', { class: 'name' }, t('title')),
+    el('h1', { class: left ? '' : 'over', 'aria-label': 'GAME OVER' }, dotText('GAME', { rows: 17, dot: 6 }), dotText('OVER', { rows: 17, dot: 6, cls: 'word-over' })),
+    left > 0 && el('p', { class: 'lead' }, t('title.lead', { n: left }).split('\n')[0]),
+    big,
+    el('div', { class: 'rows' },
+      left < LEVELS.length && undoRow(t('row.list'), t('row.list.do'), () => go('list')),
+      undoRow(...(data.daily[date] ? [t('row.dailyWon'), t('row.dailyWon.do')] : [t('row.daily'), t('row.daily.do')]), () => go('daily')),
+      undoRow(t('row.endless'), t('row.endless.do', { n: data.best }), () => go('endless')),
+      soundRow(), langRow())))
+}
+
+function list() {
+  let index = 0
+  const won = LEVELS.filter((l) => data.done[l.id]).length
+  const cell = (def) => {
+    const r = data.done[def.id]
+    const open = isOpen(data.done, def.id)
+    const perfect = r && isPerfect(def, r)
+    const state = r ? (perfect ? t('list.perfect') : t('list.won')) : open ? '' : t('list.locked')
+    return el('button', {
+      type: 'button', class: `game ${r ? 'won' : open ? 'open' : 'far'}`, disabled: !open,
+      'aria-label': [t('list.level', { n: def.id }), state].filter(Boolean).join(', '), onclick: () => go(def.id),
+    }, el('b', {}, def.id), r ? el('span', {}, perfect ? '◎' : '○') : open ? undoIcon() : el('span', {}, '·'))
+  }
+  let sure = false
+  const erase = undoRow(t('row.erase', { n: won }), t('row.erase.do'), () => {
+    if (!sure) { sure = true; erase.querySelector('.effect').lastChild.textContent = t('row.erase.sure'); return }
+    data.done = {}
+    store()
+    render()
+  })
+  show(el('section', { class: 'list' },
+    el('header', { class: 'head' }, el('h1', { tabindex: -1 }, t('list.title')), el('p', {}, t('list.lead', { n: won, all: LEVELS.length }))),
+    CHAPTERS.map((c) => el('section', { class: 'chapter' }, el('h2', {}, t(`chapter.${c.id}`)),
+      el('div', { class: 'games' }, c.levels.map(() => cell(LEVELS[index++]))))),
+    el('div', { class: 'rows' }, homeRow(), won === LEVELS.length && undoRow(t('row.end'), t('row.end.do'), () => go('end')), soundRow(), won > 0 && erase)))
+  sheet.querySelector('.game.open')?.focus({ preventScroll: true })
+}
+
+function open(options) {
+  play = createPlay({ t, announce, onUndo() { data.presses++; store() }, ...options })
+  show(play.root)
+  play.root.querySelector('h1').focus({ preventScroll: true })
+  scrollTo(0, 0)
+  play.start()
+}
+
+function campaign(id) {
+  const def = LEVELS.find((l) => l.id === id)
+  const tail = () => [undoRow(t('row.enter'), t('row.enter.do'), () => go('list')), soundRow()]
+  open({
+    def, head: t('play.level', { n: id }), tailRows: tail,
+    note: `note.${id}` in TEXT.ko ? t(`note.${id}`) : null,
+    onWin(r) { data.done[id] = better(data.done[id], { presses: r.presses, hints: r.hints }); store() },
+    wonRows: (r) => [
+      id > 1 ? undoRow(t('row.next', { n: id - 1 }), t('row.next.do'), () => go(id - 1), { class: 'main' })
+        : undoRow(t('row.end'), t('row.end.do'), () => go(nextLevel(data.done) ? 'list' : 'end'), { class: 'main' }),
+      undoRow(t('row.again'), t('row.again.do'), render),
+      shareRow(shareText({ title: t('title'), head: t('share.level', { n: id }), marks: r.marks, foot: t('share.foot', { n: r.presses, h: r.hints }), url: `${url()}#${id}` })),
+      ...tail(),
+    ],
+  })
+}
+
+/** 판을 만드는 데 0.5초쯤 걸릴 수 있어서, 안내를 먼저 그린 다음에 만든다. */
+function print({ seed, spec }, then) {
+  show(el('section', { class: 'loading' }, el('p', {}, t('say.loading'))))
+  const here = location.hash
+  setTimeout(() => { if (location.hash === here) then(generate(seed, spec)) }, 30)
+}
+
+function daily() {
+  const date = today()
+  print(dailySpec(date), (def) => open({
+    def, head: t('play.daily', { date }), note: null, tailRows: () => [homeRow(), soundRow()],
+    onWin(r) { data.daily = { ...data.daily, [date]: data.daily[date] ?? { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) } }; store() },
+    wonRows: () => {
+      const first = data.daily[date] // 공유하는 것은 그날 처음 푼 기록이다
+      return [
+        shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` })),
+        undoRow(t('row.again'), t('row.again.do'), render), homeRow(), soundRow(),
+      ]
+    },
+  }))
+}
+
+function nextEndless() {
+  endless ??= { run: Math.random().toString(36).slice(2, 8), n: 0, roll: { left: ROLL, hintCost: HINT_COST } }
+  const game = endless
+  print(endlessSpec(game.run, game.n), (def) => open({
+    def, head: t('play.endless', { n: game.n + 1 }), note: game.n ? null : t('note.endless'), roll: game.roll, tailRows: () => [homeRow(), soundRow()],
+    onWin() {
+      game.n++
+      game.roll.left = refund(game.roll.left, def.k)
+      data.best = Math.max(data.best, game.n)
+      store()
+    },
+    wonRows: () => [undoRow(t('row.more'), t('row.more.do'), nextEndless, { class: 'main' }), homeRow(), soundRow()],
+    brokeRows: () => [
+      undoRow(t('row.restart'), t('row.restart.do'), () => { endless = null; nextEndless() }, { class: 'main' }),
+      shareRow(shareText({ title: t('title'), head: t('share.endless', { n: game.n }), marks: [], url: `${url()}#endless` })),
+      homeRow(),
+    ],
+  }))
+}
+
+function ending() {
+  const perfect = LEVELS.filter((l) => data.done[l.id] && isPerfect(l, data.done[l.id])).length
+  show(el('section', { class: 'title ending' },
+    el('h1', { class: 'over', 'aria-label': t('end.title') }, dotText('GAME', { rows: 17, dot: 6 }), dotText('OVER', { rows: 17, dot: 6, cls: 'word-over' })),
+    el('p', { class: 'lead' }, t('end.lead', { n: data.presses, p: perfect })),
+    undoRow(t('row.boot'), t('row.boot.do'), shutdown, { class: 'main' }),
+    el('div', { class: 'rows' }, undoRow(t('row.list'), t('row.list.do'), () => go('list')), homeRow())))
+  announce(t('end.title'))
+  sheet.querySelector('.main').focus({ preventScroll: true })
+}
+
+/** 켠 일까지 되돌리면 게임이 꺼진다. */
+function shutdown() {
+  document.body.classList.add('off')
+  show(el('section', { class: 'dark' }, el('p', {}, t('off.lead')), undoRow(t('row.shutdown'), t('row.shutdown.do'), () => go(''))))
+  sheet.querySelector('button').focus()
+}
+
+function render() {
+  play?.stop()
+  play = null
+  document.body.classList.remove('off')
+  announce('')
+  const where = location.hash.slice(1)
+  const id = Number(where)
+  if (where !== 'endless') endless = null
+  if (LEVELS.some((l) => l.id === id)) return isOpen(data.done, id) ? campaign(id) : go('list')
+  if (where === 'list') return list()
+  if (where === 'daily') return daily()
+  if (where === 'endless') return nextEndless()
+  if (where === 'end') return nextLevel(data.done) ? go('list') : ending()
+  title()
+}
+
+addEventListener('hashchange', render)
+addEventListener('keydown', (e) => {
+  const undoKey = e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey
+  if (e.repeat || !(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
+  e.preventDefault()
+  if (play) play.undoKey()
+  else sheet.querySelector('.main')?.click()
+})
+render()
