@@ -13,8 +13,11 @@ let storage = null
 try { storage = window.localStorage } catch { /* 접근 자체가 막힌 환경 */ }
 const save = openSave(storage)
 const { data } = save
-data.lang ??= navigator.language?.startsWith('ko') ? 'ko' : 'en'
-setSound(data.sound)
+const settings = () => {
+  data.lang ??= navigator.language?.startsWith('ko') ? 'ko' : 'en'
+  setSound(data.sound)
+}
+settings()
 
 const t = (key, vars) => say(data.lang, key, vars)
 const announce = (text) => { status.textContent = text }
@@ -38,6 +41,7 @@ const langRow = () => undoRow(t('row.lang'), t('row.lang.do'), () => {
   data.lang = data.lang === 'ko' ? 'en' : 'ko'
   store()
   render()
+  sheet.querySelector('.row[lang]').focus()
 }, { lang: data.lang === 'ko' ? 'en' : 'ko' })
 const homeRow = () => undoRow(t('row.home'), t('row.home.do'), () => go(''))
 
@@ -97,6 +101,7 @@ function list() {
   const erase = undoRow(t('row.erase', { n: won }), t('row.erase.do'), () => {
     if (!sure) { sure = true; erase.querySelector('.effect').lastChild.textContent = t('row.erase.sure'); return }
     data.done = {}
+    data.presses = 0
     store()
     render()
   })
@@ -104,12 +109,13 @@ function list() {
     el('header', { class: 'head' }, el('h1', { tabindex: -1 }, t('list.title')), el('p', {}, t('list.lead', { n: won, all: LEVELS.length }))),
     CHAPTERS.map((c) => el('section', { class: 'chapter' }, el('h2', {}, t(`chapter.${c.id}`)),
       el('div', { class: 'games' }, c.levels.map(() => cell(LEVELS[index++]))))),
+    el('p', { class: 'legend' }, t('list.legend')),
     el('div', { class: 'rows' }, homeRow(), won === LEVELS.length && undoRow(t('row.end'), t('row.end.do'), () => go('end')), soundRow(), won > 0 && erase)))
   sheet.querySelector('.game.open')?.focus({ preventScroll: true })
 }
 
 function open(options) {
-  play = createPlay({ t, announce, onUndo() { data.presses++; store() }, ...options })
+  play = createPlay({ t, announce, ...options })
   show(play.root)
   play.root.querySelector('h1').focus({ preventScroll: true })
   scrollTo(0, 0)
@@ -122,12 +128,13 @@ function campaign(id) {
   open({
     def, head: t('play.level', { n: id }), tailRows: tail,
     note: `note.${id}` in TEXT.ko ? t(`note.${id}`) : null,
+    onUndo() { data.presses++; store() },
     onWin(r) { data.done[id] = better(data.done[id], { presses: r.presses, hints: r.hints }); store() },
     wonRows: (r) => [
       id > 1 ? undoRow(t('row.next', { n: id - 1 }), t('row.next.do'), () => go(id - 1), { class: 'main' })
         : undoRow(t('row.end'), t('row.end.do'), () => go(nextLevel(data.done) ? 'list' : 'end'), { class: 'main' }),
       undoRow(t('row.again'), t('row.again.do'), render),
-      shareRow(shareText({ title: t('title'), head: t('share.level', { n: id }), marks: r.marks, foot: t('share.foot', { n: r.presses, h: r.hints }), url: `${url()}#${id}` })),
+      shareRow(shareText({ title: t('title'), head: t('share.level', { n: id }), marks: r.marks, foot: t('share.foot', { n: r.presses, h: r.hints }), url: url() })), // 처음 온 사람에게는 첫 화면부터 보여 준다
       ...tail(),
     ],
   })
@@ -193,7 +200,7 @@ function shutdown() {
   sheet.querySelector('button').focus()
 }
 
-function render() {
+function render(e) {
   play?.stop()
   play = null
   document.body.classList.remove('off')
@@ -207,11 +214,16 @@ function render() {
   if (where === 'endless') return nextEndless()
   if (where === 'end') return nextLevel(data.done) ? go('list') : ending()
   title()
+  if (e?.type === 'hashchange') sheet.querySelector('.main').focus({ preventScroll: true })
 }
 
 addEventListener('hashchange', render)
+// 다른 탭에서 이긴 판을 이 탭이 덮어쓰지 않도록, 바뀔 때마다 다시 읽는다.
+addEventListener('storage', () => { save.read(); settings() })
 addEventListener('keydown', (e) => {
-  const undoKey = e.key.toLowerCase() === 'z' && !e.altKey && !e.shiftKey
+  // 한글 입력 상태에서는 Z 자리의 글자가 'ㅋ' 으로 들어온다.
+  const z = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ'
+  const undoKey = z && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
   if (e.repeat || !(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
   e.preventDefault()
   if (play) play.undoKey()

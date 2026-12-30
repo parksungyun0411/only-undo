@@ -47,7 +47,7 @@ if (!only || only.includes('1')) {
     await page.click('.row.main')
   }
   await page.waitForSelector('.ending')
-  assert.match(await page.locator('.lead').textContent(), /40판은 단번에/)
+  assert.match(await page.locator('.lead').textContent(), /40판은 헛손질 없이/)
   await snap(page, 'ending')
   await page.click('.main')
   await page.waitForSelector('.dark')
@@ -72,12 +72,12 @@ if (!only || only.includes('2')) {
   await page.goto(`${base}#29`)
   await settled(page)
   await page.locator('.line').nth(1).click()
-  assert.match(await page.locator('.report').textContent(), /2번 줄은 3번 줄이 이미 되돌렸다/)
+  assert.match(await page.locator('.report').textContent(), /2번은 3번이 이미 되돌렸다/)
   await page.locator('.line').nth(7).click()
   await page.locator('.line').nth(8).click()
   await page.locator('.line').nth(9).click()
   assert.match(await page.locator('.report').textContent(), /되돌리기를 다 썼다/)
-  await page.getByRole('button', { name: '2줄을 되돌렸다' }).click()
+  await page.getByRole('button', { name: '2개를 되돌렸다' }).click()
   assert.equal(await page.locator('.line[aria-pressed=true]').count(), 0)
   for (let i = 0; i < 2; i++) {
     await page.getByRole('button', { name: /막혔다/ }).click()
@@ -91,10 +91,10 @@ if (!only || only.includes('2')) {
   await page.context().close()
 }
 
-// 3. 키보드만으로: Z 로 시작, 화살표로 고르고, Ctrl+Z 로 되돌리고, Enter 로 다음 판
+// 3. 키보드만으로: Ctrl+Z 로 시작, 화살표로 고르고, Ctrl+Z 로 되돌리고, Enter 로 다음 판
 if (!only || only.includes('3')) {
   const page = await visit({ width: 1100, height: 800 })
-  await page.keyboard.press('z')
+  await page.keyboard.press('Control+z')
   for (const def of LEVELS.slice(0, 5)) {
     await opened(page, `${def.id}번째 패배`)
     await page.keyboard.press('Control+z') // 첫 줄로 간다
@@ -118,15 +118,15 @@ if (!only || only.includes('3')) {
 if (!only || only.includes('4')) {
   const page = await visit({ width: 320, height: 568, hasTouch: true, isMobile: true })
   await noOverflow(page, '첫 화면')
-  await page.getByRole('button', { name: /소리를 켰다/ }).tap()
-  await page.getByRole('button', { name: /소리를 껐다/ }).waitFor()
+  await page.getByRole('button', { name: /소리가 켜졌다/ }).tap()
+  await page.getByRole('button', { name: /소리가 꺼졌다/ }).waitFor()
   await page.getByRole('button', { name: /오늘도 졌다/ }).tap()
   await settled(page)
   await noOverflow(page, '오늘의 패배')
   const { seed, spec } = dailySpec(today())
   await win(page, answer(generate(seed, spec)))
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
-  await page.getByRole('button', { name: /혼자만 알고 있다/ }).tap()
+  await page.getByRole('button', { name: /결과를 혼자 봤다/ }).tap()
   const text = await page.evaluate(() => window.copied)
   assert.match(text, /^되돌리기만 · 오늘의 패배 \d{4}-\d{2}-\d{2}\n.*⚑\n되돌리기 \d번 · 힌트 0번\nhttp.*#daily$/)
   await page.evaluate(() => { Math.random = () => 0.5 }) // 회차 이름을 고정해서 어떤 판이 나올지 알 수 있게 한다
@@ -170,6 +170,54 @@ if (!only || only.includes('5')) {
   await page.goto(`${base}#list`)
   await noOverflow(page, '판 고르기')
   console.log('320px 에서 40판 확인')
+  await page.context().close()
+}
+
+// 6. 다시 실행해 보여 주는 동안 끼어들기, 탭 두 개
+if (!only || only.includes('6')) {
+  const page = await visit()
+  const def = LEVELS.find((l) => l.id === 36)
+  const [first, second] = answer(def)
+  const line = (i) => page.locator('.line').nth(i)
+  const fresh = async () => {
+    await page.evaluate(() => { localStorage['only-undo'] = JSON.stringify({ lang: 'ko', done: { 40: { presses: 1, hints: 0 }, 39: { presses: 1, hints: 0 } } }) })
+    await page.goto('about:blank')
+    await page.goto(`${base}#36`)
+    await opened(page, '36번째 패배')
+    await line(first).click()
+    await settled(page)
+  }
+  await fresh()
+  await line(second).click()
+  assert.equal(await page.locator('.play.settled').count(), 0, '아직 보여 주는 중이어야 한다')
+  assert.equal(await page.locator('.rows[inert]').count(), 1, '이긴 뒤 보여 주는 동안에는 옛 줄을 누를 수 없다')
+  await page.keyboard.press('Control+z')
+  await page.waitForSelector('.play.settled.is-won', { timeout: 500 })
+  assert.equal(await page.locator('.line[aria-pressed=true]').count(), 2, 'Ctrl+Z 는 건너뛰기만 한다')
+
+  await fresh()
+  await line(second).click()
+  await page.locator('.seek input').press('ArrowRight')
+  await page.waitForSelector('.play.settled.is-won', { timeout: 500 })
+  await page.getByRole('button', { name: /그 전 판으로/ }).waitFor()
+
+  await fresh()
+  assert.equal(await page.locator('.board.pointing').count(), 0, '되돌린 기록에는 길이 없으므로 나머지 길을 흐리지 않는다')
+  await line(0).focus()
+  assert.equal(await page.evaluate(() => {
+    const press = (init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); document.activeElement.dispatchEvent(e); return e.defaultPrevented }
+    return [press({ key: 'ArrowRight', altKey: true }), press({ key: 'z', code: 'KeyZ' }), press({ key: 'ㅋ', code: 'KeyZ', ctrlKey: true })].join()
+  }), 'false,false,true')
+
+  await fresh()
+  const other = await page.context().newPage()
+  await other.goto(`${base}#38`)
+  await opened(other, '38번째 패배')
+  await win(page, [second])
+  await win(other, answer(LEVELS.find((l) => l.id === 38)))
+  assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage['only-undo']).done)), ['36', '38', '39', '40'], '두 탭의 진행이 모두 남는다')
+  console.log('끼어들기, 단축키, 탭 두 개 확인')
+  await page.context().close()
 }
 
 await browser.close()

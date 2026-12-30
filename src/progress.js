@@ -25,10 +25,14 @@ export function parseSave(text) {
 
 /** 저장소를 쓸 수 없는 환경(비공개 창 등)에서는 이번 방문 동안만 기억한다. */
 export function openSave(storage) {
-  let text = null
-  try { text = storage.getItem(KEY) } catch { /* 막혀 있으면 빈 기록으로 시작한다 */ }
-  const data = parseSave(text)
-  return { data, write() { try { storage.setItem(KEY, JSON.stringify(data)) } catch { /* 저장만 못 할 뿐 게임은 된다 */ } } }
+  const data = {}
+  const read = () => {
+    let text = null
+    try { text = storage.getItem(KEY) } catch { /* 막혀 있으면 빈 기록으로 시작한다 */ }
+    Object.assign(data, parseSave(text))
+  }
+  read()
+  return { data, read, write() { try { storage.setItem(KEY, JSON.stringify(data)) } catch { /* 저장만 못 할 뿐 게임은 된다 */ } } }
 }
 
 /** 같은 판을 다시 풀면 더 나은 쪽을 남긴다. 힌트를 안 쓴 쪽이 먼저, 그다음은 누른 횟수가 적은 쪽. */
@@ -49,7 +53,7 @@ export function isOpen(done, id) {
 /** 한 번의 헛손질도 힌트도 없이 풀었는가 */
 export const isPerfect = (def, r) => r.presses === def.k && r.hints === 0
 
-// 끝없는 패배: 붙인 수정테이프는 떼도 돌아오지 않는다. 이기면 쓴 만큼에 한 칸을 더해 돌려받는다.
+// 끝없는 패배: 붙인 수정테이프는 떼도 돌아오지 않는다. 이기면 그 판의 최소 횟수보다 한 칸 더 받는다.
 export const ROLL = 12
 export const HINT_COST = 3
 export const refund = (roll, k) => roll + k + 1

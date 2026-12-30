@@ -28,7 +28,7 @@ export function createPlay(options) {
 
   const verdict = el('div', { class: 'verdict' })
   const report = el('p', { class: 'report' })
-  const seek = el('input', { type: 'range', min: 0, value: 0, oninput: () => { stop(); reveal(Number(seek.value)) } })
+  const seek = el('input', { type: 'range', min: 0, value: 0, oninput: () => { const i = Number(seek.value); finish(); reveal(i) } })
   const again = el('button', { type: 'button', class: 'again', onclick: () => replay(0) }, undoIcon(), t('play.again'))
   const tickets = el('p', { class: 'tickets' })
   const lines = level.tape.map((entry, i) => el('button', {
@@ -84,6 +84,7 @@ export function createPlay(options) {
   }
 
   function drawRows() {
+    rows.inert = false
     if (won()) return rows.replaceChildren(...options.wonRows(result))
     if (broke()) return rows.replaceChildren(...options.brokeRows())
     const cost = roll?.hintCost
@@ -99,7 +100,12 @@ export function createPlay(options) {
       const vars = { n: result.presses, k: level.k, h: result.hints }
       return t(result.hints ? 'end.hinted' : result.presses === level.k ? 'end.perfect' : 'end.win', vars)
     }
-    if (run.at < 0) return run.miss ? t('end.off', { n: run.miss }) : t('end.offFlag')
+    if (run.at < 0) {
+      if (!run.miss) return t('end.offFlag')
+      if (level.start.pieces.length > 1) return t('end.offTwo', { n: run.miss })
+      const passed = run.frames.some(({ state }) => state.cells[state.pieces[0]] === 'F')
+      return t(passed ? 'end.passed' : 'end.off', { n: run.miss })
+    }
     const after = level.tape.filter((e, i) => i > run.at && e.move && live()[i]).length
     return [t(`end.${run.end}`, { n: run.at + 1 }), after > 0 && t('end.after', { n: after })].filter(Boolean).join(' ')
   }
@@ -107,11 +113,10 @@ export function createPlay(options) {
   function where() {
     const { state } = run.frames[shown]
     const name = (at) => t('board.at', { y: Math.floor(at / level.w) + 1, x: (at % level.w) + 1 })
-    return t('board.label', {
-      w: level.w, h: level.h,
-      pieces: state.pieces.map((at) => t('board.piece', { at: name(at) })).join(' '),
-      flags: state.cells.flatMap((c, at) => (c === 'F' ? [name(at)] : [])).join(', '),
-    })
+    const on = (glyph) => state.cells.flatMap((c, at) => (c === glyph ? [at] : []))
+    const things = [['piece', state.pieces], ['flag', on('F')], ['wall', on('#')], ['pit', on('o')], ['crack', on('%')], ['box', state.boxes], ['clock', state.clocks.map((c) => c.at)]]
+    return [t('board.label', { w: level.w, h: level.h }),
+      ...things.filter(([, at]) => at.length).map(([kind, at]) => `${t(`board.${kind}`)} ${at.map(name).join(', ')}.`)].join(' ')
   }
 
   function reveal(i, moved = false) {
@@ -141,9 +146,18 @@ export function createPlay(options) {
     report.textContent = summary()
     announce(`${won() ? `${t('play.won')}. ` : ''}${summary()}`)
     drawRows()
-    // 이기면 기록 줄이 잠기면서 초점이 사라진다. 다음 판 줄로 옮겨서 Enter 로 이어 갈 수 있게 한다.
-    if (won() || broke()) rows.querySelector('button').focus({ preventScroll: true })
+    // 이기면 기록 줄이 잠기면서 초점이 사라진다. 그때만 다음 판 줄로 옮겨서 Enter 로 이어 갈 수 있게 한다.
+    const lost = document.activeElement === document.body || lines.includes(document.activeElement)
+    if ((won() || broke()) && lost) rows.querySelector('button').focus({ preventScroll: true })
     sound[run.end]()
+  }
+
+  /** 보여 주던 중이면 끝까지 건너뛴다. */
+  function finish() {
+    if (!timer) return
+    stop()
+    reveal(run.frames.length - 1)
+    settle()
   }
 
   function replay(from) {
@@ -173,8 +187,11 @@ export function createPlay(options) {
     record()
     const split = level.tape.findIndex((e, i) => e.move && before.live[i] !== run.live[i])
     const from = split < 0 ? run.frames.length - 1 : run.frames.findLastIndex((f) => f.entry < split)
+    lines.forEach((b) => b.classList.remove('hinted'))
     drawTape()
-    if (!won() && !broke()) drawRows() // 이겼는지 졌는지는 다 보여 준 뒤에 알린다
+    // 끝난 판은 다 보여 준 뒤에 줄을 새로 그린다. 그때까지 옛 줄을 잠가 두지 않으면 이긴 판을 되물릴 수 있다.
+    if (won() || broke()) rows.inert = true
+    else drawRows()
     replay(from)
   }
 
@@ -194,7 +211,7 @@ export function createPlay(options) {
     if (r.why === 'undo') {
       result.presses++
       if (roll) roll.left--
-      options.onUndo()
+      options.onUndo?.()
       sound.undo()
     } else sound.redo()
     change(r.undone, () => {
@@ -206,13 +223,13 @@ export function createPlay(options) {
   function clear() { sound.redo(); change(new Set()); lines[cursor].focus() }
 
   function help() {
+    finish() // 보여 주던 중이면 결과 문구가 힌트를 덮어쓴다
     const { wrong, line } = hint(level, undone)
     if (line === null) return
     result.hints++
     if (roll) { roll.left -= roll.hintCost; drawTape() }
     lines.forEach((b) => b.classList.remove('hinted'))
     lines[line].classList.add('hinted')
-    lines[line].focus()
     const text = t(wrong ? 'say.hintWrong' : 'say.hint', { n: line + 1 })
     report.textContent = text
     announce(text)
@@ -221,6 +238,7 @@ export function createPlay(options) {
   }
 
   function walk(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return // Alt+← 같은 브라우저 단축키는 건드리지 않는다
     const perRow = lines.filter((b) => b.offsetTop === lines[0].offsetTop).length
     const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -perRow, ArrowDown: perRow, Home: -cursor, End: lines.length - 1 - cursor }[e.key]
     if (move === undefined) return
@@ -234,9 +252,9 @@ export function createPlay(options) {
     root,
     start: () => replay(0),
     stop,
-    /** Ctrl+Z, Z, Backspace: 고른 줄을 되돌린다. 아직 고른 줄이 없으면 첫 줄로 간다. */
+    /** Ctrl+Z, Backspace: 고른 줄을 되돌린다. 아직 고른 줄이 없으면 첫 줄로 간다. */
     undoKey() {
-      if (won() || broke()) return rows.querySelector('button')?.click()
+      if (won() || broke()) return timer ? finish() : rows.querySelector('button').click()
       if (lines.includes(document.activeElement)) press(cursor)
       else lines[cursor].focus()
     },

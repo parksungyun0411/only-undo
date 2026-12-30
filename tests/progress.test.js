@@ -31,6 +31,19 @@ describe('저장', () => {
   })
 })
 
+describe('탭 두 개', () => {
+  it('다른 탭이 쓴 진행을 다시 읽어 합친다', () => {
+    const storage = memory()
+    const [a, b] = [openSave(storage), openSave(storage)]
+    a.data.done[40] = { presses: 1, hints: 0 }
+    a.write()
+    b.read()
+    b.data.done[39] = { presses: 1, hints: 0 }
+    b.write()
+    assert.deepEqual(Object.keys(openSave(storage).data.done), ['39', '40'])
+  })
+})
+
 describe('진행', () => {
   it('처음에는 세 판만 열려 있다', () => {
     assert.deepEqual(LEVELS.filter((l) => isOpen({}, l.id)).map((l) => l.id), [40, 39, 38])
@@ -53,7 +66,7 @@ describe('진행', () => {
     assert.equal(better(b, c), c)
     assert.equal(better(c, b), c)
   })
-  it('최소 횟수로, 힌트 없이 풀어야 단번에다', () => {
+  it('최소 횟수로, 힌트 없이 풀어야 헛손질 없이 이긴 것이다', () => {
     assert.equal(isPerfect({ k: 2 }, { presses: 2, hints: 0 }), true)
     assert.equal(isPerfect({ k: 2 }, { presses: 3, hints: 0 }), false)
     assert.equal(isPerfect({ k: 2 }, { presses: 2, hints: 1 }), false)
