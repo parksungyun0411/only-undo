@@ -70,7 +70,17 @@ function neighbor(w, h, at, dir) {
   return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x
 }
 
-/** 한 줄을 실행한다. 받은 상태는 고치지 않는다. death 는 null, 'pit', 'clock' 중 하나. */
+/** 톱니가 들어갈 수 있는 칸인가 */
+const free = ({ cells, boxes }, at) => at >= 0 && cells[at] !== WALL && cells[at] !== PIT && !boxes.includes(at)
+
+/** 지금 상태에서 톱니가 오가는 칸들. 지도에 길을 그릴 때 쓴다. */
+export function lane({ w, h }, state, { at, dir }) {
+  const track = [at]
+  for (const d of [dir, REVERSE[dir]]) for (let n = neighbor(w, h, at, d); free(state, n); n = neighbor(w, h, n, d)) track.push(n)
+  return track.sort((a, b) => a - b)
+}
+
+/** 한 줄을 실행한다. 받은 상태는 고치지 않는다. death 는 null, 'pit', 'clock' 중 하나이고 dead 는 말마다 죽었는지다. */
 export function step({ w, h }, state, dir) {
   let { cells, boxes } = state
   const set = (at, c) => { if (cells === state.cells) cells = [...cells]; cells[at] = c }
@@ -78,32 +88,44 @@ export function step({ w, h }, state, dir) {
   const before = state.pieces
   const isWall = (at) => at < 0 || cells[at] === WALL
 
-  before.forEach((from, i) => {
-    const to = neighbor(w, h, from, dir)
-    if (isWall(to)) return
+  // 앞선 말부터 움직인다. 앞의 말이 비킨 칸으로 상자가 밀리는지가 S 와 T 중 누가 앞인지에 좌우되지 않는다.
+  const ahead = (at) => (at % w) * DIRS[dir][0] + Math.floor(at / w) * DIRS[dir][1]
+  const order = before.map((_, i) => i).sort((a, b) => ahead(before[b]) - ahead(before[a]))
+  for (const i of order) {
+    const to = neighbor(w, h, before[i], dir)
+    if (isWall(to)) continue
     const b = boxes.indexOf(to)
     if (b >= 0) {
       const beyond = neighbor(w, h, to, dir)
-      if (isWall(beyond) || boxes.includes(beyond) || pieces.includes(beyond) || state.clocks.some((c) => c.at === beyond)) return
+      if (isWall(beyond) || boxes.includes(beyond) || pieces.includes(beyond) || state.clocks.some((c) => c.at === beyond)) continue
       if (cells[beyond] === PIT) { set(beyond, FLOOR); boxes = boxes.filter((_, j) => j !== b) }
       else boxes = boxes.with(b, beyond)
     }
     pieces[i] = to
-  })
-  // 금 간 바닥은 아무도 남지 않았을 때 꺼진다. 두 말이 겹쳐 서 있을 수 있어서 이동이 끝난 뒤에 본다.
-  for (const from of before) if (cells[from] === CRACK && !pieces.includes(from)) set(from, PIT)
+  }
+  // 금 간 바닥은 아무도 남지 않았을 때 꺼진다. 다른 말이 바로 뒤따라 들어설 수 있어서 이동이 끝난 뒤에 본다.
+  // 그 자리로 상자가 따라 들어왔으면 상자가 빠지면서 메운다.
+  for (const from of before) {
+    if (cells[from] !== CRACK || pieces.includes(from)) continue
+    set(from, boxes.includes(from) ? FLOOR : PIT)
+    boxes = boxes.filter((at) => at !== from)
+  }
 
-  const fell = pieces.some((at) => cells[at] === PIT)
   const clocks = state.clocks.map((c) => {
-    const free = (at) => !isWall(at) && cells[at] !== PIT && !boxes.includes(at)
     for (const d of [c.dir, REVERSE[c.dir]]) {
       const at = neighbor(w, h, c.at, d)
-      if (free(at)) return { at, dir: d }
+      if (free({ cells, boxes }, at)) return { at, dir: d }
     }
     return c
   })
-  const caught = clocks.some((c, j) => pieces.some((at, i) => at === c.at || (at === state.clocks[j].at && before[i] === c.at)))
-  return { state: { cells, pieces, boxes, clocks }, death: fell ? 'pit' : caught ? 'clock' : null }
+  const fell = pieces.map((at) => cells[at] === PIT)
+  // 같은 칸에서 만나도, 서로 자리를 맞바꿔도 걸린다.
+  const caught = pieces.map((at, i) => clocks.some((c, j) => at === c.at || (at === state.clocks[j].at && before[i] === c.at)))
+  return {
+    state: { cells, pieces, boxes, clocks },
+    death: fell.includes(true) ? 'pit' : caught.includes(true) ? 'clock' : null,
+    dead: pieces.map((_, i) => fell[i] || caught[i]),
+  }
 }
 
 /** 모든 말이 깃발 위에 있고, 빈 깃발이 없다. */
@@ -120,7 +142,7 @@ export function miss({ w }, { cells, pieces }) {
 /**
  * 남은 기록을 처음부터 실행한다.
  * end: 'win' | 'off'(깃발 밖에서 끝남) | 'pit' | 'clock'
- * at: 죽은 줄의 번호. 끝까지 갔으면 -1
+ * at: 죽은 줄의 번호. 끝까지 갔으면 -1. dead: 말마다 죽었는지
  * frames: 줄마다의 상태. 첫 칸은 시작 상태다.
  */
 export function simulate(level, undone = new Set()) {
@@ -128,12 +150,12 @@ export function simulate(level, undone = new Set()) {
   const frames = [{ entry: -1, state: level.start }]
   for (let i = 0; i < level.tape.length; i++) {
     if (!live[i] || !level.tape[i].move) continue
-    const { state, death } = step(level, frames.at(-1).state, level.tape[i].move)
+    const { state, death, dead } = step(level, frames.at(-1).state, level.tape[i].move)
     frames.push({ entry: i, state })
-    if (death) return { end: death, at: i, live, frames, miss: miss(level, state) }
+    if (death) return { end: death, at: i, dead, live, frames, miss: miss(level, state) }
   }
   const last = frames.at(-1).state
-  return { end: arrived(last) ? 'win' : 'off', at: -1, live, frames, miss: miss(level, last) }
+  return { end: arrived(last) ? 'win' : 'off', at: -1, dead: last.pieces.map(() => false), live, frames, miss: miss(level, last) }
 }
 
 /**

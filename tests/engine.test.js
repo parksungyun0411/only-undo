@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { arrived, cancelledBy, formatTape, miss, parseLevel, parseTape, resolve, simulate, step, toggle } from '../src/engine.js'
+import { arrived, cancelledBy, formatTape, lane, miss, parseLevel, parseTape, resolve, simulate, step, toggle } from '../src/engine.js'
 
 const level = (map, tape, k = 1) => parseLevel({ map, tape, k })
 /** 사람이 센 줄 번호(1부터)로 지운 결과를 본다. */
@@ -87,11 +87,13 @@ describe('금 간 바닥', () => {
     assert.deepEqual([r.end, r.at], ['pit', 2])
   })
   it('위에서 벽에 부딪히는 동안에는 버틴다', () => assert.equal(run(level(['S%F', '###'], 'R D U R')).end, 'win'))
-  it('두 말이 겹쳐 있다가 한쪽만 떠나면 아직 안 꺼진다', () => {
-    const l = level(['#S#', 'T%F', '#.#'], 'R')
-    const both = { ...l.start, pieces: [4, 4] }
-    const { state } = step(l, { ...both, cells: l.start.cells.with(1, '#') }, 'U')
-    assert.equal(state.cells[4], '%')
+  it('떠난 자리에 다른 말이 바로 들어서면 그 말이 떠날 때 꺼진다', () => {
+    const { frames } = run(level(['TS%.F'], 'R R R'))
+    assert.deepEqual(frames.map((f) => f.state.cells[2]), ['%', '%', '%', 'o'])
+  })
+  it('떠난 자리로 상자가 따라 들어오면 상자가 빠지면서 메운다', () => {
+    const r = run(level(['.TBS%..F'], 'R R'))
+    assert.deepEqual([last(r).cells[4], last(r).boxes], ['.', []])
   })
 })
 
@@ -107,12 +109,22 @@ describe('상자', () => {
     assert.deepEqual(last(r).boxes, [])
   })
   it('다른 말이나 순찰이 있는 칸으로는 안 밀린다', () => {
-    assert.deepEqual(last(run(level(['SBT#F'], 'R'))).boxes, [1])
+    assert.deepEqual(last(run(level(['SBT#F'], 'R'))).boxes, [1], '벽에 막힌 말은 비키지 못한다')
     assert.deepEqual(last(run(level(['SB^#F'], 'R'))).boxes, [1])
   })
 })
 
 describe('두 말', () => {
+  it('앞의 말이 비킨 칸으로는 상자가 밀린다. S 와 T 중 누가 앞이든 같다', () => {
+    for (const row of ['SBT..F', 'TBS..F']) {
+      const { boxes, pieces } = last(run(level([row], 'R')))
+      assert.deepEqual([boxes, [...pieces].sort()], [[2], [1, 3]], row)
+    }
+  })
+  it('한 말만 빠지면 그 말만 죽은 것으로 적힌다', () => {
+    const r = run(level(['So..', 'T..F'], 'R'))
+    assert.deepEqual([r.end, r.dead], ['pit', [true, false]])
+  })
   it('같은 기록을 함께 듣고, 모두 깃발 위에 있어야 이긴다', () => {
     const l = level(['S.F', 'TF#'], 'R R')
     assert.equal(run(l).end, 'win')
@@ -140,6 +152,13 @@ describe('순찰', () => {
     assert.equal(run(level(['S<.F'], 'R')).end, 'clock')
   })
   it('떠나는 순찰의 뒤를 따라가는 것은 괜찮다', () => assert.equal(run(level(['S>..F'], 'R')).end, 'off'))
+  it('오가는 길은 벽, 구덩이, 상자 앞에서 끝난다', () => {
+    const l = level(['.>.#F', 'S....'], 'R')
+    assert.deepEqual(lane(l, l.start, l.start.clocks[0]), [0, 1, 2])
+    const m = level(['ov.B', '...o', 'S.#F'], 'R')
+    assert.deepEqual(lane(m, m.start, m.start.clocks[0]), [1, 5, 9])
+    assert.deepEqual(lane(m, m.start, { at: 5, dir: 'R' }), [4, 5, 6])
+  })
   it('줄을 지우면 순찰의 시간도 한 칸 사라진다', () => {
     const l = level(['...', '>..', 'S.F'], 'L L')
     assert.equal(last(run(l)).clocks[0].at, 5)

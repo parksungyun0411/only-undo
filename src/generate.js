@@ -127,7 +127,7 @@ function used(level, solution, spec) {
 }
 
 /** 생성 조건을 모두 통과하는가. */
-function good(def, spec) {
+export function good(def, spec) {
   const level = parseLevel(def)
   if (simulate(level).end === 'win') return false
   const { min, kinds, solutions } = solve(level, { maxKinds: 1 })
@@ -143,11 +143,6 @@ function tidy(def, spec) {
     const candidate = { ...def, map: next }
     if (simulate(parseLevel(candidate)).end === ending && good(candidate, spec)) map = next
   }
-  for (let y = 0; y < spec.h; y++) {
-    for (let x = 0; x < spec.w; x++) {
-      if ('#o%'.includes(map[y][x])) attempt(map.map((row, j) => (j === y ? `${row.slice(0, x)}.${row.slice(x + 1)}` : row)))
-    }
-  }
   const plain = (line) => /^[.#o%]+$/.test(line)
   const cuts = [
     [() => map[0], () => map.slice(1)],
@@ -155,7 +150,16 @@ function tidy(def, spec) {
     [() => map.map((r) => r[0]).join(''), () => map.map((r) => r.slice(1))],
     [() => map.map((r) => r.at(-1)).join(''), () => map.map((r) => r.slice(0, -1))],
   ]
-  for (const [edge, cut] of [...cuts, ...cuts]) if (plain(edge())) attempt(cut())
+  // 하나를 치우면 아까는 못 치우던 것이 치워질 수 있어서, 더 치울 것이 없을 때까지 되풀이한다.
+  for (let before = null; before !== map;) {
+    before = map
+    for (let y = 0; y < map.length; y++) {
+      for (let x = 0; x < map[0].length; x++) {
+        if ('#o%'.includes(map[y][x])) attempt(map.map((row, j) => (j === y ? `${row.slice(0, x)}.${row.slice(x + 1)}` : row)))
+      }
+    }
+    for (const [edge, cut] of cuts) if (plain(edge())) attempt(cut())
+  }
   return { ...def, map }
 }
 

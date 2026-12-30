@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseLevel, simulate } from '../src/engine.js'
-import { generate, greedyWins, random } from '../src/generate.js'
+import { generate, good, greedyWins, random } from '../src/generate.js'
 import { CHAPTERS, LEVELS, dailySpec, endlessSpec } from '../src/levels.js'
 import { solve } from '../src/solver.js'
 
 const day = (i) => new Date(Date.UTC(2026, 11, 29 + i)).toISOString().slice(0, 10)
+
+const PINNED = [
+  '.%.S/.Fo./.o.. R L D L D L U D R D',
+  '.BSF./..o#./...../....B L D D U U R L L R D',
+  'o.o#S/..F../...#T/..F.. D U L U L L L U D R ~10',
+]
 
 describe('본편', () => {
   it('40 번째 패배에서 1 번째 패배까지 내려간다', () => {
@@ -26,6 +32,14 @@ describe('본편', () => {
   })
   it('두 번 이상 되돌리는 판은 거리만 줄여서는 안 풀린다', () => {
     for (const def of LEVELS.filter((l) => l.k > 1)) assert.equal(greedyWins(parseLevel(def)), false, `${def.id}번`)
+  })
+  it('장치를 소개하는 판은 죽은 자리만 지워서는 안 풀린다', () => {
+    const taught = CHAPTERS.slice(1, -1).map((c) => c.levels[0])
+    for (const def of taught) {
+      const level = parseLevel(def)
+      const { at } = simulate(level)
+      if (at >= 0) assert.notEqual(simulate(level, new Set([at])).end, 'win', def.map.join('/'))
+    }
   })
   it('장은 새 장치를 하나씩 소개하고, 소개하기 전에는 쓰지 않는다', () => {
     const glyphs = { undo: '~', crack: '%', box: 'B', twin: 'T', clock: '^v<>' }
@@ -61,6 +75,22 @@ describe('판 생성', () => {
   it('난수열이 바뀌면 지난 날의 판이 달라지므로 값을 고정해 둔다', () => {
     const r = random('only-undo')
     assert.deepEqual([r(), r(), r()].map((v) => Math.floor(v * 1e6)), [933049, 174622, 660758])
+  })
+  it('장치별로 하루씩 골라 판을 통째로 고정한다. 생성기를 고치면 여기서 알 수 있다', () => {
+    const made = ['2026-12-30', '2027-01-01', '2027-01-03'].map((d) => { const { seed, spec } = dailySpec(d); const { map, tape } = generate(seed, spec); return `${map.join('/')} ${tape}` })
+    assert.deepEqual(made, PINNED)
+  })
+  it('치울 수 있는 장애물이 남아 있지 않다', () => {
+    for (let i = 0; i < 21; i++) {
+      const { seed, spec } = dailySpec(day(i))
+      const def = generate(seed, spec)
+      const { end } = simulate(parseLevel(def))
+      def.map.forEach((row, y) => [...row].forEach((c, x) => {
+        if (!'#o%'.includes(c)) return
+        const less = { ...def, map: def.map.with(y, `${row.slice(0, x)}.${row.slice(x + 1)}`) }
+        assert.ok(simulate(parseLevel(less)).end !== end || !good(less, spec), `${seed} ${x},${y}`)
+      }))
+    }
   })
   it('같은 날짜는 늘 같은 판이고 다른 날짜는 다른 판이다', () => {
     const make = (d) => { const { seed, spec } = dailySpec(d); return generate(seed, spec) }

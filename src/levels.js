@@ -31,7 +31,7 @@ export const CHAPTERS = [
   {
     id: 'crack',
     levels: [
-      { k: 1, map: ['S.', '.%', '..', '.F'], tape: 'R D D U D U D' },
+      { k: 1, map: ['....', '.S%.', '..F.'], tape: 'R U L D R R D' },
       { k: 2, map: ['..S', '.o.', '%F#'], tape: 'D D U D D L L D D R' },
       { k: 2, map: ['..%.', 'S#..', '....', '..oF'], tape: 'U D R D R D U R D D' },
       { k: 2, map: ['.So.', '%...', '...F'], tape: 'R L D R U D L R D R' },
@@ -42,7 +42,7 @@ export const CHAPTERS = [
   {
     id: 'box',
     levels: [
-      { k: 1, map: ['SoF.', '.B..'], tape: 'R D U D R R U' },
+      { k: 1, map: ['.SB.', '#oF.'], tape: 'L D R R L D' },
       { k: 1, map: ['FoB.', '.o.S'], tape: 'U R L D L L L' },
       { k: 2, map: ['...', 'BFB', '.o.', '..S'], tape: 'U R D U L L R U U R' },
       { k: 2, map: ['..#.', 'FBoS', '...B', '....'], tape: 'U D L U L L U U U D' },
@@ -53,8 +53,8 @@ export const CHAPTERS = [
   {
     id: 'twin',
     levels: [
-      { k: 1, map: ['.F..', 'o.F.', 'S...', '..T.'], tape: 'U R R U L U' },
-      { k: 1, map: ['F.#..', 'So...', '...F.', '....T'], tape: 'R U L R R L' },
+      { k: 1, map: ['.FT', 'FS.', 'o..'], tape: 'L R D U D L' },
+      { k: 1, map: ['FTo', '.#F', '..S'], tape: 'U L D U R U' },
       { k: 2, map: ['...o', '...F', 'ST#F'], tape: 'U D R R D R U D R' },
       { k: 2, map: ['.o.', '..T', '..S', '..o', 'F..'], tape: 'R D L U L D D D L' },
       { k: 3, map: ['F.S', '.oT', '.#F', '...'], tape: 'D U D L U R U D L D L' },
@@ -63,7 +63,7 @@ export const CHAPTERS = [
   {
     id: 'clock',
     levels: [
-      { k: 1, map: ['...v', 'S...', '..Fo'], tape: 'L R R R R L D' },
+      { k: 1, map: ['S^.', 'F..'], tape: 'R R D L R L D' },
       { k: 2, map: ['..F.', '....', '..S.', '.^.#'], tape: 'R L D L L R U U R R' },
       { k: 2, map: ['.#.', 'S..', '.#F', '..v'], tape: 'R L R D D D R R L U' },
       { k: 2, map: ['.....', '#.vF.', '...oS', '.....'], tape: 'L U L L L D L U R R' },
@@ -81,7 +81,7 @@ export const CHAPTERS = [
   },
 ]
 
-const flat = CHAPTERS.flatMap((c) => c.levels.map((def) => ({ ...def, chapter: c.id })))
+const flat = CHAPTERS.flatMap((c) => c.levels.map((def) => def))
 
 /** 플레이 순서대로. id 는 "몇 번째 패배"인지라서 40 에서 1 로 줄어든다. */
 export const LEVELS = flat.map((def, i) => ({ ...def, id: flat.length - i }))
