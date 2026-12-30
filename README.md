@@ -23,12 +23,14 @@ GAME OVER 에서 시작하는 퍼즐. 할 수 있는 일은 되돌리기 하나�
 | 모드 | 내용 |
 | --- | --- |
 | 본편 | 40번째 패배에서 첫 번째 패배까지 거슬러 올라가는 40판. 막히면 두 판까지 건너뛸 수 있음 |
-| 오늘의 패배 | 날짜로 만드는 하루 한 판. 월요일이 가장 쉽고 일요일이 가장 어려움. 시도마다 깃발까지 남은 거리만 적힌 결과를 복사할 수 있음 |
-| 끝없는 패배 | 테이프 12칸으로 시작해 떨어질 때까지. 이기면 그 판의 최대 개수보다 한 칸 더 받음 |
+| 오늘의 패배 | 날짜로 만드는 하루 한 판. 요일마다 장치가 다르고, 토요일과 일요일은 세 개를 되돌림. 이기면 결과를 복사할 수 있음. 되돌리기를 다 쓴 시도마다 깃발까지 몇 칸이었는지(숫자), 죽었는지(✕), 이겼는지(⚑)만 적혀서 풀이는 드러나지 않음 |
+| 끝없는 패배 | 테이프 12칸으로 시작해 떨어질 때까지. 이기면 그 판의 최대 개수보다 한 칸 더 받음. 나갔다 와도 같은 판을 남은 테이프로 이어서 함 |
 
 설정과 이동도 모두 되돌리기입니다. 소리를 끄려면 "소리가 켜졌다"를 되돌리면 됩니다.
 
-조작: 누르기, 또는 화살표로 기록을 고르고 `Enter`, `Space`, `Ctrl+Z`(`Cmd+Z`), `Backspace`. 지도 아래 막대를 움직이면 그때까지의 모습을 볼 수 있습니다.
+조작: 누르기, 또는 화살표로 기록을 고르고 `Enter`, `Space`, `Ctrl+Z`(`Cmd+Z`), `Backspace`. 지도 아래 막대를 움직이면 그때까지의 모습을 볼 수 있습니다. 풀던 판을 나갔다 오거나 새로 고쳐도 누른 횟수와 힌트는 이길 때까지 이어서 셉니다.
+
+Chrome·Edge 110, Safari 16, Firefox 115 이상에서 열립니다. 그보다 오래된 브라우저에서는 안내 문구만 나옵니다. 이 버전은 쓰는 기능의 지원표를 보고 정한 것이고, 그 버전들에서 직접 열어 보지는 않았습니다.
 
 ## 설계에서 버린 안
 
@@ -55,6 +57,7 @@ GAME OVER 에서 시작하는 퍼즐. 할 수 있는 일은 되돌리기 하나�
 | `src/generate.js` | 씨앗 문자열에서 판을 만들고, 군더더기를 치우고, 조건을 검사 |
 | `src/levels.js` | 본편 40판과 두 모드의 생성 조건 |
 | `src/progress.js` | 저장, 열린 판, 공유 문구 |
+| `src/labels.js` | 지도에 적는 번호가 서로, 말과, 벽과 겹치지 않는 자리 찾기 |
 | `src/play.js` `src/board.js` `src/main.js` | 한 판의 조작, 지도 그리기, 화면 전환 |
 | `src/dom.js` `src/sound.js` `src/i18n.js` | 버튼과 도트 글자, 소리, 한국어와 영어 글 |
 | `tools/mine.mjs` | 본편 후보를 점수순으로 뽑는 도구 |
@@ -71,17 +74,19 @@ npm test         # node --test, 설치할 것 없음
 
 ```sh
 npm start &      # 다른 터미널에서 켜도 됩니다
-(mkdir -p /tmp/pw && cd /tmp/pw && npm init -y && npm i playwright && npx playwright install chromium)
-PLAYWRIGHT=/tmp/pw/node_modules/playwright/index.mjs node tools/e2e.mjs http://localhost:8000/
+(mkdir -p /tmp/pw && cd /tmp/pw && npm init -y && npm i playwright && npx playwright install chromium webkit firefox)
+export PLAYWRIGHT=/tmp/pw/node_modules/playwright/index.mjs
+node tools/e2e.mjs http://localhost:8000/                    # Chromium
+BROWSER=webkit node tools/e2e.mjs http://localhost:8000/     # 또는 BROWSER=firefox
+ONLY=3,5 node tools/e2e.mjs http://localhost:8000/           # 여섯 단계 중 일부만
 ```
 
 ## 확인한 것
 
 2026-12-30 에 맥 한 대에서 확인했습니다.
 
-- `npm test`: 127개 통과(Node 20, 24). 본편 40판이 모두 적힌 횟수로 풀리고 더 적게는 안 풀리는지, 남는 기록이 한 가지뿐인지를 모든 경우를 세어 확인합니다. 오늘의 패배는 60일치, 끝없는 패배는 세 회차 15판씩을 같은 방법으로 봅니다.
-- 브라우저 자동 플레이(Playwright 의 Chromium, WebKit): 본편 40판 완주와 엔딩, 힌트, 키보드만으로 플레이, 오늘의 패배, 끝없는 패배 12판, 공유 문구, 영어, 320px 폭, 움직임 줄이기, 탭 두 개. 콘솔 오류 0, 외부 요청 0.
-- Firefox 에서는 터치 흉내 내기를 쓰는 단계(오늘의 패배, 끝없는 패배, 공유, 영어)를 빼고 같은 것을 확인했습니다.
+- `npm test`: 132개 통과(Node 20, 24). 본편 40판이 모두 적힌 횟수로 풀리고 더 적게는 안 풀리는지, 남는 기록이 한 가지뿐인지를 모든 경우를 세어 확인합니다. 오늘의 패배는 60일치, 끝없는 패배는 세 회차 15판씩을 같은 방법으로 봅니다. 지도의 번호는 이 판들의 처음과 푼 모습, 본편은 하나만 되돌린 모습까지 겹치거나 빠지지 않는지 계산으로 확인합니다.
+- 브라우저 자동 플레이(Playwright 1.66.1 의 Chromium, WebKit, Firefox): 본편 40판 완주와 엔딩, 힌트, 키보드만으로 플레이, 오늘의 패배, 끝없는 패배 12판과 이어 하기, 공유 문구, 영어, 320px 폭과 그때의 번호 겹침, 움직임 줄이기, 탭 두 개. 콘솔 오류 0, 외부 요청 0. Firefox 에서는 Playwright 가 넣은 코드(`chrome://juggler`)의 경고 하나를 빼고 셉니다.
 - 코드를 모르는 AI 에이전트가 화면만 보고 플레이한 결과로 문구와 판을 고쳤습니다. 고친 내용은 [docs/design.md](docs/design.md) 끝에 있습니다.
 
 ## 확인하지 못한 것
