@@ -29,6 +29,13 @@ describe('저장', () => {
     for (const bad of [{ run: '<b>', n: 1, left: 1 }, { run: 'a', n: -1, left: 1 }, { run: 'a', n: 1 }, 3]) assert.equal(parseSave(JSON.stringify({ endless: bad })).endless, null)
     assert.deepEqual(parseSave(JSON.stringify({ tries: { 99: tries[39], 39: { presses: 1, hints: 0 } } })).tries, {})
   })
+  it('되돌려 둔 줄과 이미 설명한 것을 다시 읽고, 모양이 틀린 것은 버린다', () => {
+    const tried = (undone) => ({ endless: { presses: 1, hints: 0, marks: [], undone } })
+    assert.deepEqual(parseSave(JSON.stringify({ tries: tried([4, 0]) })).tries, tried([4, 0]))
+    for (const bad of [[-1], ['1'], 3, null]) assert.deepEqual(parseSave(JSON.stringify({ tries: tried(bad) })).tries, {}, JSON.stringify(bad))
+    assert.deepEqual(parseSave(JSON.stringify({ known: [40, 99, null, 25] })).known, [40, 25])
+    assert.deepEqual(parseSave(JSON.stringify({ known: { 40: 1 } })).known, [])
+  })
   it('저장소가 막혀 있어도 게임은 돌아간다', () => {
     const blocked = { getItem() { throw new Error('막힘') }, setItem() { throw new Error('막힘') } }
     for (const storage of [blocked, null]) {

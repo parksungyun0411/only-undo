@@ -14,12 +14,15 @@ export function parseSave(text) {
   try { raw = JSON.parse(text) } catch { raw = null }
   if (!isObject(raw)) raw = {}
   const result = (r) => isObject(r) && isCount(r.presses) && isCount(r.hints)
+  const isLevel = (id) => LEVELS.some((l) => String(l.id) === id)
+  const isTry = (r) => result(r) && Array.isArray(r.marks) && (r.undone === undefined || (Array.isArray(r.undone) && r.undone.every(isCount)))
   return {
     lang: raw.lang === 'en' || raw.lang === 'ko' ? raw.lang : null,
     sound: raw.sound !== false,
-    done: keep(raw.done, (id, r) => LEVELS.some((l) => String(l.id) === id) && result(r)),
+    done: keep(raw.done, (id, r) => isLevel(id) && result(r)),
     daily: keep(raw.daily, (d, r) => DATE.test(d) && result(r) && Array.isArray(r.marks)),
-    tries: keep(raw.tries, (key, r) => (LEVELS.some((l) => String(l.id) === key) || DATE.test(key)) && result(r) && Array.isArray(r.marks)),
+    tries: keep(raw.tries, (key, r) => (isLevel(key) || DATE.test(key) || key === 'endless') && isTry(r)),
+    known: Array.isArray(raw.known) ? raw.known.filter((id) => isLevel(String(id))) : [],
     endless: isObject(raw.endless) && /^[a-z0-9]{0,8}$/.test(raw.endless.run) && isCount(raw.endless.n) && isCount(raw.endless.left) ? raw.endless : null,
     best: isCount(raw.best) ? raw.best : 0,
     presses: isCount(raw.presses) ? raw.presses : 0,

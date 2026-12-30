@@ -86,6 +86,24 @@ const flat = CHAPTERS.flatMap((c) => c.levels.map((def) => def))
 /** 플레이 순서대로. id 는 "몇 번째 패배"인지라서 40 에서 1 로 줄어든다. */
 export const LEVELS = flat.map((def, i) => ({ ...def, id: flat.length - i }))
 
+/** 이 판을 처음 보는 사람에게 필요한 설명. 본편에서 그 설명이 나오는 판의 번호로 돌려준다(40 은 규칙 자체). */
+export function lessons({ map, tape }) {
+  const has = (glyphs) => glyphs.split('').some((c) => map.join('').includes(c))
+  const undoes = tape.split(' ').map((token) => token.startsWith('~') && Number(token.slice(1)) - 1)
+  return [
+    [40, true],
+    [39, has('o%')],
+    [32, tape.includes('~')],
+    [30, undoes.some((at) => at !== false && undoes[at] !== false)],
+    [25, has('%')],
+    [19, has('B')],
+    [18, has('B') && has('o%')],
+    [13, has('T')],
+    [10, has('T') && map.join('').split('F').length === 2],
+    [8, has('<>^v')],
+  ].filter(([, needed]) => needed).map(([id]) => id)
+}
+
 /** 오늘의 패배. 요일마다 장치가 다르고, 토요일과 일요일은 세 개를 되돌린다. */
 const WEEK = [
   { w: 5, h: 5, moves: 8, k: 3, harm: 1, twin: 1, hard: true }, // 일

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseLevel, simulate } from '../src/engine.js'
 import { generate, good, greedyWins, random } from '../src/generate.js'
-import { CHAPTERS, LEVELS, dailySpec, endlessSpec } from '../src/levels.js'
+import { CHAPTERS, LEVELS, dailySpec, endlessSpec, lessons } from '../src/levels.js'
 import { solve } from '../src/solver.js'
 
 const day = (i) => new Date(Date.UTC(2026, 11, 29 + i)).toISOString().slice(0, 10)
@@ -12,6 +12,30 @@ const PINNED = [
   '.BSF./..o#./...../....B L D D U U R L L R D',
   'o.o#S/..F../...#T/..F.. D U L U L L L U D R ~10',
 ]
+
+describe('설명', () => {
+  it('판에 나오는 것만 고른다', () => {
+    const pick = (map, tape) => lessons({ map, tape })
+    assert.deepEqual(pick(['S.F'], 'R R'), [40])
+    assert.deepEqual(pick(['SoF'], 'R R'), [40, 39])
+    assert.deepEqual(pick(['S%F'], 'R ~1 R'), [40, 39, 32, 25])
+    assert.deepEqual(pick(['S.F'], 'R ~1 ~2'), [40, 32, 30])
+    assert.deepEqual(pick(['SBF'], 'R'), [40, 19])
+    assert.deepEqual(pick(['SBoF'], 'R'), [40, 39, 19, 18])
+    assert.deepEqual(pick(['SFTF'], 'R'), [40, 13])
+    assert.deepEqual(pick(['SFT.'], 'R'), [40, 13, 10])
+    assert.deepEqual(pick(['S>F'], 'R'), [40, 8])
+  })
+  it('본편에서 어떤 장치가 처음 나오는 판에 그 장치의 설명이 있다', () => {
+    const met = new Set()
+    for (const def of LEVELS) for (const id of lessons(def)) {
+      if (id === 18 && def.id === 19) continue // 상자를 처음 만나는 19번에서는 미는 것만 말하고, 구멍을 메우는 이야기는 다음 판에서 한다
+      if (!met.has(id)) assert.equal(id, def.id, `${def.id}번에 ${id}번의 설명이 필요하다`)
+      met.add(id)
+    }
+    assert.deepEqual([...met].sort((a, b) => b - a), [40, 39, 32, 30, 25, 19, 18, 13, 10, 8])
+  })
+})
 
 describe('본편', () => {
   it('40 번째 패배에서 1 번째 패배까지 내려간다', () => {

@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import { parseLevel } from '../src/engine.js'
 import { generate } from '../src/generate.js'
-import { LEVELS, dailySpec, endlessSpec } from '../src/levels.js'
+import { TEXT } from '../src/i18n.js'
+import { LEVELS, dailySpec, endlessSpec, lessons } from '../src/levels.js'
 import { today } from '../src/progress.js'
 import { solve } from '../src/solver.js'
 
@@ -59,6 +60,14 @@ async function readable(page, what) {
   smallest = Math.min(smallest, px)
 }
 const answer = (def) => solve(parseLevel(def)).solutions[0]
+const pressed = (page) => page.evaluate(() => [...document.querySelectorAll('.line')].flatMap((b, i) => (b.getAttribute('aria-pressed') === 'true' ? [i] : [])))
+/** 설명은 이 판에 나오는 것 가운데 아직 이겨 본 적 없는 것만, 빠짐없이 나와야 한다. */
+const known = new Set()
+async function taught(page, def, extra, what) {
+  const expected = lessons(def).filter((id) => !known.has(id)).map((id) => TEXT.ko[`note.${id}`])
+  assert.deepEqual(await page.locator('.note p').allTextContents(), [...expected, ...extra], `${what}: 설명`)
+  lessons(def).forEach((id) => known.add(id))
+}
 async function win(page, picked) {
   for (const i of picked) await page.locator('.line').nth(i).click()
   await page.waitForSelector('.play.settled.is-won', { timeout: 15000 })
@@ -111,19 +120,27 @@ if (!only || only.includes('2')) {
   await page.locator('.line').nth(8).click()
   await page.locator('.line').nth(9).click()
   assert.match(await page.locator('.report').textContent(), /되돌리기를 다 썼다/)
-  await page.reload() // 새로 고쳐도 누른 횟수는 이어서 센다
+  await page.reload() // 새로 고쳐도 되돌린 줄과 누른 횟수가 남는다
   await opened(page, '29번째 패배')
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage['only-undo']).tries[29].presses), 2)
-  await page.locator('.line').nth(7).click()
-  await page.locator('.line').nth(8).click()
+  assert.deepEqual(await pressed(page), [7, 8])
   await page.getByRole('button', { name: '2개를 되돌렸다' }).click()
-  assert.equal(await page.locator('.line[aria-pressed=true]').count(), 0)
+  assert.deepEqual(await pressed(page), [])
+  await page.reload()
+  await opened(page, '29번째 패배')
+  assert.deepEqual(await pressed(page), [], '모두 원래대로 한 것도 남는다')
   for (let i = 0; i < 2; i++) {
     await page.getByRole('button', { name: /막혔다/ }).click()
     await page.locator('.line.hinted').click()
   }
   await page.waitForSelector('.play.settled.is-won')
-  assert.match(await page.locator('.report').textContent(), /^6번 눌러서 되돌렸다. 힌트 2번/)
+  assert.match(await page.locator('.report').textContent(), /^4번 눌러서 되돌렸다. 힌트 2번/)
+  for (const undone of [[99], answer(LEVELS.find((l) => l.id === 28)), [0, 1, 2, 3]]) { // 판이 바뀌어 맞지 않게 된 저장값
+    await page.evaluate((saved) => { const all = JSON.parse(localStorage['only-undo']); all.tries[28] = saved; localStorage['only-undo'] = JSON.stringify(all) }, { presses: 1, hints: 0, marks: [], undone })
+    await page.goto('about:blank')
+    await page.goto(`${base}#28`)
+    await opened(page, '28번째 패배')
+    assert.deepEqual([await pressed(page), await page.locator('.is-won').count()], [[], 0], `맞지 않는 저장값 ${undone}`)
+  }
   await page.goto(`${base}#3`)
   await page.waitForSelector('.list')
   console.log('안내 문구, 힌트만으로 풀기, 잠긴 판 막기 확인')
@@ -163,7 +180,14 @@ if (!only || only.includes('4')) {
   await settled(page)
   await noOverflow(page, '오늘의 패배')
   const { seed, spec } = dailySpec(today())
-  await win(page, answer(generate(seed, spec)))
+  const first = generate(seed, spec)
+  await taught(page, first, [], '본편을 하지 않고 연 오늘의 패배')
+  const [one, ...others] = answer(first)
+  await page.locator('.line').nth(one).tap()
+  await page.reload()
+  await settled(page)
+  assert.deepEqual(await pressed(page), [one], '새로 고쳐도 되돌린 줄이 남는다')
+  await win(page, others)
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
   await page.getByRole('button', { name: /결과를 혼자 봤다/ }).tap()
   const text = await page.evaluate(() => window.copied)
@@ -180,7 +204,9 @@ if (!only || only.includes('4')) {
     await opened(page, `끝없는 패배 ${n + 1}판째`)
     await noOverflow(page, `끝없는 패배 ${n + 1}`)
     const { seed, spec } = endlessSpec(round, n)
-    await win(page, answer(generate(seed, spec)))
+    const def = generate(seed, spec)
+    await taught(page, def, n ? [] : [TEXT.ko['note.endless']], `끝없는 패배 ${n + 1}`)
+    await win(page, answer(def))
     await page.locator('.row.main').tap()
   }
   // 이제 일부러 테이프를 다 쓴다: 지웠다 살리기를 되풀이하면 한 번에 한 칸씩 준다
@@ -191,6 +217,8 @@ if (!only || only.includes('4')) {
   await page.reload()
   await opened(page, '끝없는 패배 13판째')
   assert.equal(await left(), before - 1, '새로 고쳐도 쓴 테이프는 돌아오지 않는다')
+  assert.equal((await pressed(page)).length, 1, '쓴 테이프로 되돌린 줄도 그대로다')
+  await page.getByRole('button', { name: '1개를 되돌렸다' }).tap()
   const free = await page.evaluate(() => [...document.querySelectorAll('.line')].findIndex((b) => b.dataset.state === 'death' || b.dataset.state === 'live'))
   while (await page.locator('.line:enabled').count()) {
     const n = await left()

@@ -10,22 +10,29 @@ const PACE = 135 // 한 줄을 다시 보여 주는 시간(ms)
 
 /**
  * options
- *   def 판, head 제목, note 한 줄 설명, t 글 꺼내기, announce 화면 낭독기에 알리기
+ *   def 판, head 제목, notes 설명들, t 글 꺼내기, announce 화면 낭독기에 알리기
  *   roll 끝없는 패배에서 남은 테이프 { left } 또는 null, hintCost 그때 힌트에 드는 칸 수
- *   result 앞서 나갔다가 다시 들어왔으면 그때까지의 횟수
- *   onUse(result, kind) 되돌리기('undo')나 힌트('hint')를 썼을 때, onWin(result) 이겼을 때 바로
+ *   saved 앞서 나갔다가 다시 들어왔으면 그때까지의 횟수와 되돌린 줄들
+ *   onUse(saved, kind) 되돌리거나('undo') 살리거나('redo') 힌트('hint')를 썼을 때, onWin(result) 이겼을 때 바로
  *   wonRows(result) 이긴 뒤에 보일 줄들, brokeRows() 테이프가 떨어졌을 때 보일 줄들, tailRows 늘 보이는 줄들
  */
 export function createPlay(options) {
-  const { def, head, note, t, announce, roll = null, hintCost = 0 } = options
+  const { def, head, notes = [], t, announce, roll = null, hintCost = 0 } = options
   const level = parseLevel(def)
   const board = createBoard(level)
-  let undone = new Set()
-  let run = simulate(level)
+  const { undone: before = [], ...counts } = options.saved ?? {}
+  let undone = new Set(before)
+  let run = simulate(level, undone)
+  // 저장한 뒤에 판이 바뀌었으면 맞지 않는 줄이 남아 있을 수 있다. 그때는 처음 모습에서 시작한다.
+  if (undone.size > level.k || before.some((i) => i >= level.tape.length) || run.end === 'win') {
+    undone = new Set()
+    run = simulate(level)
+  }
   let shown = 0
   let timer = 0
   let cursor = 0
-  const result = { presses: 0, hints: 0, marks: [], ...options.result }
+  const result = { presses: 0, hints: 0, marks: [], ...counts }
+  const used = (kind) => options.onUse?.({ ...result, undone: [...undone] }, kind)
 
   const verdict = el('div', { class: 'verdict' })
   const report = el('p', { class: 'report' })
@@ -50,7 +57,7 @@ export function createPlay(options) {
 
   const root = el('section', { class: 'play' },
     el('header', { class: 'head' }, el('h1', { tabindex: -1 }, head), verdict),
-    note && el('p', { class: 'note' }, note),
+    notes.length > 0 && el('div', { class: 'note' }, notes.map((note) => el('p', {}, note))),
     el('div', { class: 'stage' },
       el('div', { class: 'view' }, board.root, el('div', { class: 'seek' }, seek, again)),
       el('div', { class: 'log' }, report, tickets, tape, rows)))
@@ -216,15 +223,13 @@ export function createPlay(options) {
       sound.undo()
     } else sound.redo()
     change(r.undone, () => {
-      if (r.why === 'undo') {
-        if (undone.size === level.k) result.marks.push(mark(run))
-        options.onUse?.(result, 'undo')
-      }
+      if (r.why === 'undo' && undone.size === level.k) result.marks.push(mark(run))
+      used(r.why)
       if (won()) options.onWin(result)
     })
   }
 
-  function clear() { sound.redo(); change(new Set()); lines[cursor].focus() }
+  function clear() { sound.redo(); change(new Set(), () => used('redo')); lines[cursor].focus() }
 
   function help() {
     finish() // 보여 주던 중이면 결과 문구가 힌트를 덮어쓴다
@@ -232,7 +237,7 @@ export function createPlay(options) {
     if (line === null) return
     result.hints++
     if (roll) { roll.left -= hintCost; drawTape() }
-    options.onUse?.(result, 'hint')
+    used('hint')
     lines.forEach((b) => b.classList.remove('hinted'))
     lines[line].classList.add('hinted')
     const text = t(wrong ? 'say.hintWrong' : 'say.hint', { n: line + 1 })

@@ -117,7 +117,8 @@ button, input { font: inherit; color: inherit; }
 .is-won .verdict .dots { opacity: .16; }
 .stamp { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: 1px 14px; border: 3px solid var(--ink); border-radius: 6px; color: var(--ink); font-size: 1.35rem; font-weight: 900; transform: rotate(-5deg); background: #fbfdf8d9; animation: stamp .22s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes stamp { from { transform: rotate(-12deg) scale(2.1); opacity: 0; } }
-.note { margin-top: 6px; padding: 7px 10px; border-left: 4px solid var(--ink); background: var(--bar); }
+.note { display: grid; gap: 4px; margin-top: 6px; padding: 7px 10px; border-left: 4px solid var(--ink); background: var(--bar); word-break: keep-all; }
+.note p:not(:only-child) { font-size: .9rem; line-height: 1.4; }
 .stage { display: grid; gap: 14px; margin-top: 10px; }
 .view { display: grid; justify-items: center; gap: 4px; }
 .board { display: block; width: min(100%, calc(var(--w) * 62px), calc(50dvh * var(--w) / var(--h))); min-width: min(100%, calc(var(--w) * 40px)); overflow: visible; }

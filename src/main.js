@@ -2,7 +2,7 @@
 import { dotText, el, undoIcon, undoRow } from './dom.js'
 import { generate } from './generate.js'
 import { TEXT, say } from './i18n.js'
-import { CHAPTERS, LEVELS, dailySpec, endlessSpec } from './levels.js'
+import { CHAPTERS, LEVELS, dailySpec, endlessSpec, lessons } from './levels.js'
 import { createPlay } from './play.js'
 import { HINT_COST, ROLL, better, isOpen, isPerfect, nextLevel, openSave, refund, shareText, today } from './progress.js'
 import { setSound } from './sound.js'
@@ -28,17 +28,21 @@ const store = () => save.write()
 let play = null
 
 /**
- * 풀던 판의 횟수를 저장해 둔다. 새로 고침으로 힌트나 헛손질을 지울 수 없게, 이길 때까지 이어서 센다.
- * key 는 본편의 번호나 오늘의 날짜.
+ * 풀던 판을 저장해 둔다. 되돌린 줄은 그대로 남고, 힌트나 헛손질은 새로 고침으로 지울 수 없다.
+ * key 는 본편의 번호, 오늘의 날짜, 'endless' 가운데 하나.
  */
-const counting = (key, onUse = () => {}) => ({
-  result: structuredClone(data.tries[key] ?? {}),
-  onUse(r, kind) {
+const keeping = (key, onUse = () => {}) => ({
+  saved: data.tries[key],
+  onUse(saved, kind) {
     onUse(kind)
-    data.tries[key] = { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) }
+    data.tries[key] = { ...saved, marks: saved.marks.slice(-40) }
     store()
   },
 })
+
+/** 본편을 거치지 않고 온 사람도 풀 수 있게, 이 판에 나오는 것 가운데 아직 이겨 본 적 없는 것만 설명한다. */
+const teach = (def) => lessons(def).filter((id) => !data.done[id] && !data.known.includes(id)).map((id) => t(`note.${id}`))
+const learn = (def) => { data.known = [...new Set([...data.known, ...lessons(def)])] }
 
 /** 이 화면의 기록: 설정과 이동도 모두 되돌리기 줄이다. */
 const soundRow = () => undoRow(t(data.sound ? 'row.sound' : 'row.muted'), t(data.sound ? 'row.sound.do' : 'row.muted.do'), (e) => {
@@ -113,7 +117,8 @@ function list() {
   const erase = undoRow(t('row.erase', { n: won }), t('row.erase.do'), () => {
     if (!sure) { sure = true; erase.querySelector('.effect').lastChild.textContent = t('row.erase.sure'); return }
     data.done = {}
-    data.tries = {}
+    data.known = []
+    for (const { id } of LEVELS) delete data.tries[id]
     data.presses = 0
     store()
     render()
@@ -140,8 +145,8 @@ function campaign(id) {
   const tail = () => [undoRow(t('row.enter'), t('row.enter.do'), () => go('list')), soundRow()]
   open({
     def, head: t('play.level', { n: id }), tailRows: tail,
-    note: `note.${id}` in TEXT.ko ? t(`note.${id}`) : null,
-    ...counting(id, (kind) => { if (kind === 'undo') data.presses++ }),
+    notes: `note.${id}` in TEXT.ko ? [t(`note.${id}`)] : [],
+    ...keeping(id, (kind) => { if (kind === 'undo') data.presses++ }),
     onWin(r) { delete data.tries[id]; data.done[id] = better(data.done[id], { presses: r.presses, hints: r.hints }); store() },
     wonRows: (r) => [
       id > 1 ? undoRow(t('row.next', { n: id - 1 }), t('row.next.do'), () => go(id - 1), { class: 'main' })
@@ -169,24 +174,26 @@ function daily() {
     return first && shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` }))
   }
   print(dailySpec(date), (def) => open({
-    def, head: t('play.daily', { date }), note: null, tailRows: () => [share(), homeRow(), soundRow()],
-    ...counting(date),
-    onWin(r) { delete data.tries[date]; data.daily = { ...data.daily, [date]: data.daily[date] ?? { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) } }; store() },
+    def, head: t('play.daily', { date }), notes: teach(def), tailRows: () => [share(), homeRow(), soundRow()],
+    ...keeping(date),
+    onWin(r) { learn(def); delete data.tries[date]; data.daily = { ...data.daily, [date]: data.daily[date] ?? { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) } }; store() },
     wonRows: () => [share(), undoRow(t('row.again'), t('row.again.do'), render), homeRow(), soundRow()],
   }))
 }
 
-/** 회차는 저장해 둔다. 나갔다 와도 같은 판을 남은 테이프로 이어서 한다. */
+/** 회차도 저장해 둔다. 나갔다 와도 같은 판을 남은 테이프로 이어서 한다. */
 function nextEndless() {
   const game = data.endless ?? { run: Math.random().toString(36).slice(2, 8), n: 0, left: ROLL }
   const keep = () => { data.endless = game; store() }
-  const restart = () => { data.endless = null; nextEndless() }
+  const restart = () => { data.endless = null; delete data.tries.endless; nextEndless() }
   keep()
   print(endlessSpec(game.run, game.n), (def) => open({
-    def, head: t('play.endless', { n: game.n + 1 }), note: game.n ? null : t('note.endless'), roll: game, hintCost: HINT_COST,
+    def, head: t('play.endless', { n: game.n + 1 }), notes: [...teach(def), ...(game.n ? [] : [t('note.endless')])], roll: game, hintCost: HINT_COST,
     tailRows: () => [homeRow(), soundRow(), game.n > 0 && undoRow(t('row.fresh'), t('row.restart.do'), restart)],
-    onUse: keep,
+    ...keeping('endless', keep),
     onWin() {
+      learn(def)
+      delete data.tries.endless
       game.n++
       game.left = refund(game.left, def.k)
       data.best = Math.max(data.best, game.n)
