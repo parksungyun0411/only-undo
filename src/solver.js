@@ -32,10 +32,15 @@ export function solve(level, { maxKinds = Infinity } = {}) {
   return { min: Infinity, solutions: [], kinds: 0 }
 }
 
-/** 힌트: 지금 지운 것과 가장 많이 겹치는 풀이를 골라, 아직 안 지운 줄 하나를 알려 준다. */
+/**
+ * 힌트: 지금 지운 것과 가장 많이 겹치는 풀이를 골라 줄 하나를 알려 준다.
+ * wrong 이 참이면 "괜히 지운 줄"이고, 거짓이면 "더 지워야 할 줄"이다. 이미 풀었으면 line 은 null.
+ */
 export function hint(level, undone) {
   const { solutions } = solve(level)
   const overlap = (s) => s.filter((i) => undone.has(i)).length
   const best = solutions.reduce((a, b) => (overlap(b) > overlap(a) ? b : a))
-  return best.find((i) => !undone.has(i)) ?? null
+  const extra = [...undone].find((i) => !best.includes(i))
+  if (extra !== undefined) return { wrong: true, line: extra }
+  return { wrong: false, line: best.find((i) => !undone.has(i)) ?? null }
 }

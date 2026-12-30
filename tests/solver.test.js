@@ -27,13 +27,16 @@ describe('풀이기', () => {
 
 describe('힌트', () => {
   const l = level(['.S.', '.o.', '..F'], 'L D D R ~1 R', 1)
-  it('풀이에 들어 있는 줄을 알려 준다', () => assert.equal(hint(l, new Set()), 4))
-  it('다 맞게 지웠으면 알려 줄 것이 없다', () => assert.equal(hint(l, new Set([4])), null))
-  it('힌트만 따라가면 반드시 풀린다', () => {
+  it('더 지워야 할 줄을 알려 준다', () => assert.deepEqual(hint(l, new Set()), { wrong: false, line: 4 }))
+  it('괜히 지운 줄이 있으면 그것부터 알려 준다', () => assert.deepEqual(hint(l, new Set([1])), { wrong: true, line: 1 }))
+  it('다 맞게 지웠으면 알려 줄 것이 없다', () => assert.equal(hint(l, new Set([4])).line, null))
+  it('어디서 막혔든 힌트만 따라가면 반드시 풀린다', () => {
     const hard = level(['F..', '.o.', '...', '..S', '...'], 'D D U L U D U D U L L', 3)
-    const undone = new Set()
-    for (let i = hint(hard, undone); i !== null; i = hint(hard, undone)) undone.add(i)
-    assert.equal(simulate(hard, undone).end, 'win')
-    assert.equal(undone.size, 3)
+    for (const start of [[], [0, 1, 2], [3, 8, 9]]) {
+      const undone = new Set(start)
+      for (let h = hint(hard, undone); h.line !== null; h = hint(hard, undone)) h.wrong ? undone.delete(h.line) : undone.add(h.line)
+      assert.equal(simulate(hard, undone).end, 'win')
+      assert.equal(undone.size, 3)
+    }
   })
 })
