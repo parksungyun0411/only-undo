@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { TEXT, say } from '../src/i18n.js'
 import { CHAPTERS, LEVELS } from '../src/levels.js'
@@ -34,9 +34,14 @@ describe('배포', () => {
     for (const link of links) assert.doesNotMatch(link, /^(\/|https?:)/, link)
   })
   it('바깥 주소를 부르지 않는다', () => {
-    for (const file of ['index.html', 'styles.css', ...sources]) assert.doesNotMatch(read(file).replaceAll('http://www.w3.org/2000/svg', ''), /https?:\/\//, file)
+    const quiet = (text) => text.replaceAll('http://www.w3.org/2000/svg', '').replace(/<meta property="og:[^>]+>/g, '') // og: 는 브라우저가 부르지 않는다
+    for (const file of ['index.html', 'styles.css', ...sources]) assert.doesNotMatch(quiet(read(file)), /https?:\/\//, file)
+  })
+  it('공유 미리보기 그림이 저장소에 있다', () => {
+    const [, path] = read('index.html').match(/og:image" content="https:\/\/parksungyun0411\.github\.io\/only-undo\/([^"]+)"/)
+    assert.ok(existsSync(new URL(`../${path}`, import.meta.url)), path)
   })
   it('규칙 모듈은 화면을 모른다', () => {
-    for (const file of ['engine', 'solver', 'generate', 'levels', 'progress']) assert.doesNotMatch(read(`src/${file}.js`), /\b(document|window|localStorage)\b/, file)
+    for (const file of ['engine', 'solver', 'generate', 'levels', 'progress', 'labels']) assert.doesNotMatch(read(`src/${file}.js`), /\b(document|window|localStorage)\b/, file)
   })
 })

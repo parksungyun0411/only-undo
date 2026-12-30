@@ -4,6 +4,7 @@ import { LEVELS } from './levels.js'
 const KEY = 'only-undo'
 const AHEAD = 3 // 막혀도 앞으로 두 판은 더 가 볼 수 있다
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/
 const isCount = (n) => Number.isInteger(n) && n >= 0
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const keep = (v, ok) => (isObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => ok(k, x))) : {})
@@ -17,7 +18,9 @@ export function parseSave(text) {
     lang: raw.lang === 'en' || raw.lang === 'ko' ? raw.lang : null,
     sound: raw.sound !== false,
     done: keep(raw.done, (id, r) => LEVELS.some((l) => String(l.id) === id) && result(r)),
-    daily: keep(raw.daily, (d, r) => /^\d{4}-\d{2}-\d{2}$/.test(d) && result(r) && Array.isArray(r.marks)),
+    daily: keep(raw.daily, (d, r) => DATE.test(d) && result(r) && Array.isArray(r.marks)),
+    tries: keep(raw.tries, (key, r) => (LEVELS.some((l) => String(l.id) === key) || DATE.test(key)) && result(r) && Array.isArray(r.marks)),
+    endless: isObject(raw.endless) && /^[a-z0-9]{0,8}$/.test(raw.endless.run) && isCount(raw.endless.n) && isCount(raw.endless.left) ? raw.endless : null,
     best: isCount(raw.best) ? raw.best : 0,
     presses: isCount(raw.presses) ? raw.presses : 0,
   }

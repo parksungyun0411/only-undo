@@ -11,12 +11,13 @@ const PACE = 135 // 한 줄을 다시 보여 주는 시간(ms)
 /**
  * options
  *   def 판, head 제목, note 한 줄 설명, t 글 꺼내기, announce 화면 낭독기에 알리기
- *   roll 끝없는 패배에서 남은 테이프 { left, hintCost } 또는 null
- *   onUndo() 한 번 눌렀을 때, onWin(result) 이겼을 때 바로
+ *   roll 끝없는 패배에서 남은 테이프 { left } 또는 null, hintCost 그때 힌트에 드는 칸 수
+ *   result 앞서 나갔다가 다시 들어왔으면 그때까지의 횟수
+ *   onUse(result, kind) 되돌리기('undo')나 힌트('hint')를 썼을 때, onWin(result) 이겼을 때 바로
  *   wonRows(result) 이긴 뒤에 보일 줄들, brokeRows() 테이프가 떨어졌을 때 보일 줄들, tailRows 늘 보이는 줄들
  */
 export function createPlay(options) {
-  const { def, head, note, t, announce, roll = null } = options
+  const { def, head, note, t, announce, roll = null, hintCost = 0 } = options
   const level = parseLevel(def)
   const board = createBoard(level)
   let undone = new Set()
@@ -24,7 +25,7 @@ export function createPlay(options) {
   let shown = 0
   let timer = 0
   let cursor = 0
-  const result = { presses: 0, hints: 0, marks: [] }
+  const result = { presses: 0, hints: 0, marks: [], ...options.result }
 
   const verdict = el('div', { class: 'verdict' })
   const report = el('p', { class: 'report' })
@@ -78,7 +79,8 @@ export function createPlay(options) {
       b.querySelector('.by').replaceChildren(...(state === 'void' ? [undoIcon(), cancelledBy(level.tape, live(), i) + 1] : []))
       b.disabled = won() || Boolean(broke())
     })
-    const strips = Array.from({ length: level.k }, (_, i) => el('i', { class: i < level.k - undone.size ? 'strip' : 'strip used' }))
+    const usable = Math.min(level.k - undone.size, roll ? roll.left : Infinity)
+    const strips = Array.from({ length: level.k }, (_, i) => el('i', { class: i < usable ? 'strip' : 'strip used' }))
     tickets.replaceChildren(el('span', { class: 'strips', 'aria-hidden': 'true' }, strips),
       roll ? t('play.roll', { n: roll.left, k: level.k }) : t('play.left', { n: level.k - undone.size }))
   }
@@ -87,10 +89,10 @@ export function createPlay(options) {
     rows.inert = false
     if (won()) return rows.replaceChildren(...options.wonRows(result))
     if (broke()) return rows.replaceChildren(...options.brokeRows())
-    const cost = roll?.hintCost
+    const short = roll && roll.left <= hintCost
     rows.replaceChildren(...[
       undone.size > 0 && undoRow(t('row.clear', { n: undone.size }), t('row.clear.do'), clear),
-      (!roll || roll.left > cost) && undoRow(t('row.stuck'), cost ? t('row.stuck.cost', { n: cost }) : t('row.stuck.do'), help),
+      undoRow(t('row.stuck'), short ? t('row.stuck.short', { n: hintCost }) : roll ? t('row.stuck.cost', { n: hintCost }) : t('row.stuck.do'), help, { disabled: short }),
       ...options.tailRows(),
     ].filter(Boolean))
   }
@@ -211,11 +213,13 @@ export function createPlay(options) {
     if (r.why === 'undo') {
       result.presses++
       if (roll) roll.left--
-      options.onUndo?.()
       sound.undo()
     } else sound.redo()
     change(r.undone, () => {
-      if (r.why === 'undo' && undone.size === level.k) result.marks.push(mark(run))
+      if (r.why === 'undo') {
+        if (undone.size === level.k) result.marks.push(mark(run))
+        options.onUse?.(result, 'undo')
+      }
       if (won()) options.onWin(result)
     })
   }
@@ -227,7 +231,8 @@ export function createPlay(options) {
     const { wrong, line } = hint(level, undone)
     if (line === null) return
     result.hints++
-    if (roll) { roll.left -= roll.hintCost; drawTape() }
+    if (roll) { roll.left -= hintCost; drawTape() }
+    options.onUse?.(result, 'hint')
     lines.forEach((b) => b.classList.remove('hinted'))
     lines[line].classList.add('hinted')
     const text = t(wrong ? 'say.hintWrong' : 'say.hint', { n: line + 1 })

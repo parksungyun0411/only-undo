@@ -26,7 +26,19 @@ const url = () => location.href.split('#')[0]
 const store = () => save.write()
 
 let play = null
-let endless = null // { run, n, roll }
+
+/**
+ * 풀던 판의 횟수를 저장해 둔다. 새로 고침으로 힌트나 헛손질을 지울 수 없게, 이길 때까지 이어서 센다.
+ * key 는 본편의 번호나 오늘의 날짜.
+ */
+const counting = (key, onUse = () => {}) => ({
+  result: structuredClone(data.tries[key] ?? {}),
+  onUse(r, kind) {
+    onUse(kind)
+    data.tries[key] = { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) }
+    store()
+  },
+})
 
 /** 이 화면의 기록: 설정과 이동도 모두 되돌리기 줄이다. */
 const soundRow = () => undoRow(t(data.sound ? 'row.sound' : 'row.muted'), t(data.sound ? 'row.sound.do' : 'row.muted.do'), (e) => {
@@ -80,7 +92,7 @@ function title() {
     el('div', { class: 'rows' },
       left < LEVELS.length && undoRow(t('row.list'), t('row.list.do'), () => go('list')),
       undoRow(...(data.daily[date] ? [t('row.dailyWon'), t('row.dailyWon.do')] : [t('row.daily'), t('row.daily.do')]), () => go('daily')),
-      undoRow(t('row.endless'), t('row.endless.do', { n: data.best }), () => go('endless')),
+      undoRow(t('row.endless'), data.endless?.n ? t('row.endless.on', { n: data.endless.n + 1, best: data.best }) : t('row.endless.do', { n: data.best }), () => go('endless')),
       soundRow(), langRow())))
 }
 
@@ -101,6 +113,7 @@ function list() {
   const erase = undoRow(t('row.erase', { n: won }), t('row.erase.do'), () => {
     if (!sure) { sure = true; erase.querySelector('.effect').lastChild.textContent = t('row.erase.sure'); return }
     data.done = {}
+    data.tries = {}
     data.presses = 0
     store()
     render()
@@ -128,8 +141,8 @@ function campaign(id) {
   open({
     def, head: t('play.level', { n: id }), tailRows: tail,
     note: `note.${id}` in TEXT.ko ? t(`note.${id}`) : null,
-    onUndo() { data.presses++; store() },
-    onWin(r) { data.done[id] = better(data.done[id], { presses: r.presses, hints: r.hints }); store() },
+    ...counting(id, (kind) => { if (kind === 'undo') data.presses++ }),
+    onWin(r) { delete data.tries[id]; data.done[id] = better(data.done[id], { presses: r.presses, hints: r.hints }); store() },
     wonRows: (r) => [
       id > 1 ? undoRow(t('row.next', { n: id - 1 }), t('row.next.do'), () => go(id - 1), { class: 'main' })
         : undoRow(t('row.end'), t('row.end.do'), () => go(nextLevel(data.done) ? 'list' : 'end'), { class: 'main' }),
@@ -149,33 +162,39 @@ function print({ seed, spec }, then) {
 
 function daily() {
   const date = today()
+  for (const key of Object.keys(data.tries)) if (key.includes('-') && key !== date) delete data.tries[key]
+  // 공유하는 것은 그날 처음 푼 기록이다. 다시 들어왔을 때도 복사할 수 있다.
+  const share = () => {
+    const first = data.daily[date]
+    return first && shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` }))
+  }
   print(dailySpec(date), (def) => open({
-    def, head: t('play.daily', { date }), note: null, tailRows: () => [homeRow(), soundRow()],
-    onWin(r) { data.daily = { ...data.daily, [date]: data.daily[date] ?? { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) } }; store() },
-    wonRows: () => {
-      const first = data.daily[date] // 공유하는 것은 그날 처음 푼 기록이다
-      return [
-        shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` })),
-        undoRow(t('row.again'), t('row.again.do'), render), homeRow(), soundRow(),
-      ]
-    },
+    def, head: t('play.daily', { date }), note: null, tailRows: () => [share(), homeRow(), soundRow()],
+    ...counting(date),
+    onWin(r) { delete data.tries[date]; data.daily = { ...data.daily, [date]: data.daily[date] ?? { presses: r.presses, hints: r.hints, marks: r.marks.slice(-40) } }; store() },
+    wonRows: () => [share(), undoRow(t('row.again'), t('row.again.do'), render), homeRow(), soundRow()],
   }))
 }
 
+/** 회차는 저장해 둔다. 나갔다 와도 같은 판을 남은 테이프로 이어서 한다. */
 function nextEndless() {
-  endless ??= { run: Math.random().toString(36).slice(2, 8), n: 0, roll: { left: ROLL, hintCost: HINT_COST } }
-  const game = endless
+  const game = data.endless ?? { run: Math.random().toString(36).slice(2, 8), n: 0, left: ROLL }
+  const keep = () => { data.endless = game; store() }
+  const restart = () => { data.endless = null; nextEndless() }
+  keep()
   print(endlessSpec(game.run, game.n), (def) => open({
-    def, head: t('play.endless', { n: game.n + 1 }), note: game.n ? null : t('note.endless'), roll: game.roll, tailRows: () => [homeRow(), soundRow()],
+    def, head: t('play.endless', { n: game.n + 1 }), note: game.n ? null : t('note.endless'), roll: game, hintCost: HINT_COST,
+    tailRows: () => [homeRow(), soundRow(), game.n > 0 && undoRow(t('row.fresh'), t('row.restart.do'), restart)],
+    onUse: keep,
     onWin() {
       game.n++
-      game.roll.left = refund(game.roll.left, def.k)
+      game.left = refund(game.left, def.k)
       data.best = Math.max(data.best, game.n)
-      store()
+      keep()
     },
     wonRows: () => [undoRow(t('row.more'), t('row.more.do'), nextEndless, { class: 'main' }), homeRow(), soundRow()],
     brokeRows: () => [
-      undoRow(t('row.restart'), t('row.restart.do'), () => { endless = null; nextEndless() }, { class: 'main' }),
+      undoRow(t('row.restart'), t('row.restart.do'), restart, { class: 'main' }),
       shareRow(shareText({ title: t('title'), head: t('share.endless', { n: game.n }), marks: [], url: `${url()}#endless` })),
       homeRow(),
     ],
@@ -207,7 +226,6 @@ function render(e) {
   announce('')
   const where = location.hash.slice(1)
   const id = Number(where)
-  if (where !== 'endless') endless = null
   if (LEVELS.some((l) => l.id === id)) return isOpen(data.done, id) ? campaign(id) : go('list')
   if (where === 'list') return list()
   if (where === 'daily') return daily()
@@ -217,16 +235,19 @@ function render(e) {
   if (e?.type === 'hashchange') sheet.querySelector('.main').focus({ preventScroll: true })
 }
 
-addEventListener('hashchange', render)
-// 다른 탭에서 이긴 판을 이 탭이 덮어쓰지 않도록, 바뀔 때마다 다시 읽는다.
-addEventListener('storage', () => { save.read(); settings() })
-addEventListener('keydown', (e) => {
-  // 한글 입력 상태에서는 Z 자리의 글자가 'ㅋ' 으로 들어온다.
-  const z = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ'
-  const undoKey = z && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
-  if (e.repeat || !(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
-  e.preventDefault()
-  if (play) play.undoKey()
-  else sheet.querySelector('.main')?.click()
-})
-render()
+// 오래된 브라우저에서는 index.html 에 적어 둔 안내가 그대로 보인다.
+if ('with' in Array.prototype && 'inert' in HTMLElement.prototype) {
+  addEventListener('hashchange', render)
+  // 다른 탭에서 이긴 판을 이 탭이 덮어쓰지 않도록, 바뀔 때마다 다시 읽는다.
+  addEventListener('storage', () => { save.read(); settings() })
+  addEventListener('keydown', (e) => {
+    // 한글 입력 상태에서는 Z 자리의 글자가 'ㅋ' 으로 들어온다.
+    const z = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ'
+    const undoKey = z && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+    if (e.repeat || !(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
+    e.preventDefault()
+    if (play) play.undoKey()
+    else sheet.querySelector('.main')?.click()
+  })
+  render()
+}

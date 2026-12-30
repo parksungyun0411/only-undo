@@ -86,7 +86,7 @@ const flat = CHAPTERS.flatMap((c) => c.levels.map((def) => def))
 /** 플레이 순서대로. id 는 "몇 번째 패배"인지라서 40 에서 1 로 줄어든다. */
 export const LEVELS = flat.map((def, i) => ({ ...def, id: flat.length - i }))
 
-/** 오늘의 패배. 월요일이 가장 쉽고 일요일로 갈수록 꼬인다. */
+/** 오늘의 패배. 요일마다 장치가 다르고, 토요일과 일요일은 세 개를 되돌린다. */
 const WEEK = [
   { w: 5, h: 5, moves: 8, k: 3, harm: 1, twin: 1, hard: true }, // 일
   { w: 5, h: 5, moves: 6, k: 2, hard: true }, // 월
