@@ -67,8 +67,10 @@ button, input { font: inherit; color: inherit; }
 .row:nth-of-type(odd) { background: var(--bar); }
 .row .what { color: var(--soft); }
 .row .effect { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; text-align: right; }
-.row:active .what { text-decoration: line-through; text-decoration-thickness: 2px; }
-@media (hover: hover) { .row:hover .what { text-decoration: line-through; text-decoration-thickness: 2px; } }
+.row:disabled { cursor: default; }
+.row:disabled .effect { color: var(--soft); font-weight: 500; }
+.row:enabled:active .what { text-decoration: line-through; text-decoration-thickness: 2px; }
+@media (hover: hover) { .row:enabled:hover .what { text-decoration: line-through; text-decoration-thickness: 2px; } }
 .row.main {
   min-height: 72px;
   flex-direction: column;
@@ -118,7 +120,7 @@ button, input { font: inherit; color: inherit; }
 .note { margin-top: 6px; padding: 7px 10px; border-left: 4px solid var(--ink); background: var(--bar); }
 .stage { display: grid; gap: 14px; margin-top: 10px; }
 .view { display: grid; justify-items: center; gap: 4px; }
-.board { display: block; width: min(100%, calc(var(--w) * 62px), calc(44dvh * var(--w) / var(--h))); min-width: min(100%, calc(var(--w) * 40px)); overflow: visible; }
+.board { display: block; width: min(100%, calc(var(--w) * 62px), calc(50dvh * var(--w) / var(--h))); min-width: min(100%, calc(var(--w) * 40px)); overflow: visible; }
 .seek { display: flex; gap: 10px; align-items: center; width: 100%; max-width: 330px; }
 .seek input { flex: 1; min-width: 0; height: 40px; accent-color: var(--ink); }
 .again { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 4px 8px; border: 0; background: none; font-size: .9rem; font-weight: 700; cursor: pointer; }
@@ -180,11 +182,11 @@ button, input { font: inherit; color: inherit; }
 .origin { fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-dasharray: 2 3.5; }
 .leg path { fill: none; stroke: #7c7cb0; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .leg1 path { stroke-dasharray: 2 4; }
-.leg text { font-size: 10.5px; font-weight: 800; fill: var(--ink); stroke: var(--paper); stroke-width: 3px; paint-order: stroke; }
+.numbers { pointer-events: none; font-weight: 800; fill: var(--ink); stroke: var(--paper); stroke-width: 2.6px; stroke-linejoin: round; paint-order: stroke; }
 .pointing .leg { opacity: .3; }
 .pointing .leg.on { opacity: 1; }
 .leg.on path { stroke: var(--red); stroke-width: 3.6; }
-.leg.on text { fill: var(--red); }
+.numbers .on { fill: var(--red); }
 .piece .body { stroke: var(--ink); stroke-width: 2.4; }
 .piece0 .body > circle { fill: var(--mark); }
 .piece1 .body > rect { fill: var(--mark2); }
@@ -192,8 +194,6 @@ button, input { font: inherit; color: inherit; }
 .piece path { fill: none; stroke-linecap: round; }
 .piece .happy, .piece .dead, .piece.won .alive, .piece.lost .alive { display: none; }
 .piece.won .happy, .piece.lost .dead { display: block; }
-.stacked.piece0 .body { transform: translate(-6px, -4px); }
-.stacked.piece1 .body { transform: translate(6px, 5px); }
 .moving .piece, .moving .box, .moving .saw { transition: transform .11s ease-out; }
 .piece .body { transition: transform .3s ease-in, opacity .3s; }
 .piece.fell .body { transform: scale(.62) rotate(14deg); }
@@ -202,6 +202,9 @@ button, input { font: inherit; color: inherit; }
 .piece.won .body { animation: hop .34s 2; }
 @keyframes hop { 50% { transform: translateY(-9px); } }
 
+/* 게임이 시작되면 지워지는 안내. 잠깐 스치지 않도록 늦게 나타난다. */
+.old { max-width: 460px; margin: 20vh auto; white-space: pre-line; animation: late 2s step-end; }
+@keyframes late { from { opacity: 0; } }
 .loading { min-height: 60vh; display: grid; place-items: center; }
 .share { width: 100%; padding: 8px; border: 1.5px solid var(--ink); background: var(--paper); font: inherit; }
 
