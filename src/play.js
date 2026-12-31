@@ -213,6 +213,7 @@ export function createPlay(options) {
     if (won() || broke()) return
     const r = toggle(level, undone, i)
     const refuse = (text) => {
+      finish() // 보여 주던 중이면 결과 문구가 이 말을 덮어쓴다
       sound.deny()
       announce(text)
       report.textContent = text

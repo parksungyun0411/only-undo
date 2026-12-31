@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { TEXT, say } from '../src/i18n.js'
-import { CHAPTERS, LEVELS } from '../src/levels.js'
+import { CHAPTERS, LEVELS, dailySpec } from '../src/levels.js'
+import { HINT_COST, ROLL, isOpen, isPerfect, mark, refund, shareText } from '../src/progress.js'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const sources = readdirSync(new URL('../src/', import.meta.url)).map((f) => `src/${f}`)
@@ -23,6 +24,42 @@ describe('글', () => {
     for (const key of called) assert.ok(key in TEXT.ko, key)
     const dynamic = [...CHAPTERS.map((c) => `chapter.${c.id}`), ...LEVELS.map((l) => `note.${l.id}`), ...['R', 'L', 'U', 'D'].map((d) => `entry.${d}`), 'end.pit', 'end.clock', 'title', 'unsaved', ...['piece', 'flag', 'wall', 'pit', 'crack', 'box', 'clock'].map((k) => `board.${k}`)]
     for (const key of Object.keys(TEXT.ko)) assert.ok(called.has(key) || dynamic.includes(key), `안 쓰는 글: ${key}`)
+  })
+})
+
+describe('조건을 적은 문장이 판정과 같다', () => {
+  const readme = read('README.md').split('\n')
+  const mode = (name) => readme.find((line) => line.startsWith(`| ${name} |`))
+  it('◎ 를 설명하는 곳마다 힌트와 헛손질을 함께 적는다', () => {
+    const [def] = LEVELS
+    const judged = [[0, 0], [1, 0], [0, 1]].map(([wasted, hints]) => isPerfect(def, { presses: def.k + wasted, hints }))
+    assert.deepEqual(judged, [true, false, false])
+    const about = (line) => line.slice(line.indexOf('◎'))
+    const places = (t) => [about(t['list.legend']), t['list.perfect'], t['end.lead'].split('\n')[1]]
+    for (const place of [...places(TEXT.ko), about(mode('본편'))]) assert.match(place, /힌트와 헛손질 없이/)
+    for (const place of places(TEXT.en)) assert.match(place, /without a hint or a wasted press/)
+  })
+  it('README 의 본편: 판 수와 건너뛸 수 있는 판', () => {
+    assert.equal(LEVELS.length, 40)
+    assert.equal(LEVELS.filter((l) => isOpen({}, l.id)).length, 3)
+    assert.match(mode('본편'), /40판\. 막히면 두 판까지 건너뛸 수 있음/)
+  })
+  it('README 의 오늘의 패배: 요일별 개수와 공유 기호', () => {
+    const week = Array.from({ length: 7 }, (_, i) => dailySpec(`2026-12-${20 + i}`).spec.k) // 20일이 일요일
+    assert.deepEqual(week, [3, 2, 2, 2, 2, 2, 3])
+    assert.match(mode('오늘의 패배'), /토요일과 일요일은 세 개를 되돌림/)
+    const marks = [{ end: 'off', at: -1, miss: 4 }, { end: 'pit', at: 2, miss: 4 }, { end: 'clock', at: 2, miss: 4 }, { end: 'win', at: -1, miss: 0 }].map(mark)
+    assert.deepEqual(marks, ['4', '✕', '✕', '⚑'])
+    assert.match(mode('오늘의 패배'), /몇 칸이었는지\(숫자, 말이 둘이면 더한 값\), 죽었는지\(✕\), 이겼는지\(⚑\)/)
+    const cut = (n) => shareText({ title: '', head: '', marks: Array(n).fill('1') }).includes('…')
+    assert.deepEqual([cut(24), cut(25)], [false, true])
+    assert.match(mode('오늘의 패배'), /24번을 넘으면 가운데를 줄임/)
+  })
+  it('끝없는 패배: 테이프와 힌트의 값', () => {
+    assert.deepEqual([ROLL, HINT_COST, refund(0, 2)], [12, 3, 3])
+    assert.match(mode('끝없는 패배'), /테이프 12칸으로 시작해.*최대 개수보다 한 칸 더 받음\. 힌트에는 3칸이 듦/)
+    assert.match(TEXT.ko['note.endless'], /최대 개수보다 한 칸 더 받는다/)
+    assert.match(TEXT.en['note.endless'], /one strip more than the most you can undo/)
   })
 })
 

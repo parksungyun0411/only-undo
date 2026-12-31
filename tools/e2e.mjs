@@ -2,7 +2,7 @@
 // 준비: 임시 폴더에 playwright 를 설치하고 PLAYWRIGHT 로 그 경로를 알려 준다(README 의 "테스트" 참고).
 // 사용: PLAYWRIGHT=/tmp/pw/node_modules/playwright/index.mjs node tools/e2e.mjs http://localhost:8000/ [스크린샷 폴더]
 import assert from 'node:assert/strict'
-import { parseLevel } from '../src/engine.js'
+import { parseLevel, simulate, toggle } from '../src/engine.js'
 import { generate } from '../src/generate.js'
 import { TEXT } from '../src/i18n.js'
 import { LEVELS, dailySpec, endlessSpec, lessons } from '../src/levels.js'
@@ -92,7 +92,7 @@ if (!only || only.includes('1')) {
     await page.click('.row.main')
   }
   await page.waitForSelector('.ending')
-  assert.match(await page.locator('.lead').textContent(), /40판은 헛손질 없이/)
+  assert.match(await page.locator('.lead').textContent(), /40판은 힌트와 헛손질 없이/)
   await snap(page, 'ending')
   await page.click('.main')
   await page.waitForSelector('.dark')
@@ -296,6 +296,17 @@ if (!only || only.includes('6')) {
     const press = (init) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); document.activeElement.dispatchEvent(e); return e.defaultPrevented }
     return [press({ key: 'ArrowRight', altKey: true }), press({ key: 'z', code: 'KeyZ' }), press({ key: 'ㅋ', code: 'KeyZ', ctrlKey: true })].join()
   }), 'false,false,true')
+
+  // 보여 주는 동안 더 되돌릴 수 없는 줄을 눌렀을 때, 안 되는 까닭이 결과 문구에 덮이지 않는다
+  const level = parseLevel(def)
+  const why = (undone, i) => toggle(level, new Set(undone), i).why
+  const wrong = level.tape.findIndex((_, i) => why([first], i) === 'undo' && simulate(level, new Set([first, i])).end !== 'win')
+  await fresh()
+  await line(wrong).click()
+  assert.equal(await page.locator('.play.settled').count(), 0, '아직 보여 주는 중이어야 한다')
+  await line(level.tape.findIndex((_, i) => why([first, wrong], i) === 'empty')).click()
+  await settled(page)
+  assert.equal(await page.locator('.report').textContent(), TEXT.ko['say.empty'], '되돌릴 수 없는 까닭')
 
   await fresh()
   const other = await page.context().newPage()
@@ -558,7 +569,8 @@ if (!only || only.includes('9')) {
 
   // 같은 판을 다시 풀 때마다 그 판에서 누른 횟수를 적고, 목록에는 가장 나은 기록이 남는다
   for (const [what, wasted, hints, text, mark, best] of [
-    ['처음', 3, 0, '5번 눌러서 되돌렸다. 2번이면 됐다.', '○', [5, 0]],
+    ['처음, 힌트만 씀', 0, 1, '2번 눌러서 되돌렸다. 힌트 1번.', '○', [2, 1]],
+    ['힌트 없이 처음', 3, 0, '5번 눌러서 되돌렸다. 2번이면 됐다.', '○', [5, 0]],
     ['같음', 3, 0, '5번 눌러서 되돌렸다. 2번이면 됐다.', '○', [5, 0]],
     ['더 나음', 1, 0, '3번 눌러서 되돌렸다. 2번이면 됐다.', '○', [3, 0]],
     ['가장 적음', 0, 0, '2번 눌러서 되돌렸다. 한 번도 헛손질하지 않았다.', '◎', [2, 0]],
