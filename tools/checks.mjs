@@ -1,4 +1,4 @@
-// 완주 스크립트가 쓰는 두 가지 점검 도구. 자판으로 누른 뒤에 초점이 남는지, 저장소가 말을 듣지 않아도 되는지 볼 때 쓴다.
+// 완주 스크립트가 쓰는 점검 도구. 자판으로 누른 뒤나 움직이는 동안 옮겨 간 초점이 남는지, 저장소가 말을 듣지 않아도 되는지 볼 때 쓴다.
 
 /** ready 로 만든 화면에서 누를 수 있는 것을 하나씩 key 로 눌러 보고, 그 뒤 초점을 잃은 것을 모은다. */
 export async function pressEach(page, ready, settle, key = 'Enter') {
@@ -20,6 +20,29 @@ export async function pressEach(page, ready, settle, key = 'Enter') {
       return !node || node === document.body || node.disabled || !node.checkVisibility()
     })
     if (gone) lost.push(`${name} (${key})`)
+  }
+}
+
+/**
+ * ready 로 만든 화면에서 act 로 움직임을 일으키고, 그것이 끝나기 전에 Tab 을 한 번, 두 번, … 눌러 옮겨 간다.
+ * 끝난 뒤(settle)에 초점을 잃은 자리를 모은다.
+ */
+export async function tabDuring(page, ready, act, settle) {
+  const lost = []
+  const tab = page.context().browser().browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab' // 사파리는 Option 을 함께 눌러야 단추에도 간다
+  const held = () => page.evaluate(() => {
+    const node = document.activeElement
+    if (!node || node === document.body || node.disabled || !node.checkVisibility()) return null
+    return (node.getAttribute('aria-label') ?? node.textContent).trim().slice(0, 30)
+  })
+  for (let tabs = 1; ; tabs++) {
+    await ready()
+    await act()
+    for (let i = 0; i < tabs; i++) await page.keyboard.press(tab)
+    const name = await held()
+    if (name === null || tabs > 12) return { tried: tabs - 1, lost } // 화면의 끝을 지났다
+    await settle()
+    if (await held() === null) lost.push(`${name} (Tab ${tabs}번)`)
   }
 }
 

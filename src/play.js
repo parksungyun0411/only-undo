@@ -157,7 +157,7 @@ export function createPlay(options) {
       : [dotText('GAME OVER', { rows: 11, dot: 3 })]))
     report.textContent = summary()
     announce(`${won() ? `${t('play.won')}. ` : ''}${summary()}`)
-    drawRows()
+    if (rows.inert) drawRows() // 끝난 판의 줄만 미뤄 두었다. 나머지까지 새로 만들면 거기 가 있던 초점이 사라진다
     // 제목에 맡겨 둔 초점은 다음 판 줄로 옮겨서 Enter 로 이어 갈 수 있게 한다.
     const lost = document.activeElement === document.body || document.activeElement === title
     if ((won() || broke()) && lost) rows.querySelector('button').focus({ preventScroll: true })

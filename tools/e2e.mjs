@@ -8,7 +8,7 @@ import { TEXT } from '../src/i18n.js'
 import { LEVELS, dailySpec, endlessSpec, lessons } from '../src/levels.js'
 import { today } from '../src/progress.js'
 import { solve } from '../src/solver.js'
-import { pressEach, blocked, full } from './checks.mjs'
+import { pressEach, tabDuring, blocked, full } from './checks.mjs'
 
 const playwright = await import(process.env.PLAYWRIGHT ?? 'playwright')
 const [base = 'http://localhost:8000/', shots] = process.argv.slice(2)
@@ -364,6 +364,38 @@ if (!only || only.includes('7')) {
   }
   assert.deepEqual(lost, [], '누른 뒤 초점을 잃는다')
   console.log(`화면 ${Object.keys(screens).length}가지에서 자판으로 ${tried}번 눌러 초점 확인`)
+
+  // 다시 보여 주는 동안 Tab 으로 옮겨 가도 초점은 그 자리에 남는다
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const shown = async () => {
+    assert.equal(await page.locator('.play.settled').count(), 0, '아직 보여 주는 중이어야 한다')
+    await settled(page)
+  }
+  const open = (hash, saved) => async () => { await seed(page, { lang: 'ko', sound: false, ...saved }); await reopen(page, hash); await page.waitForSelector('.play') }
+  const from = (hash, saved, i) => async () => { await open(hash, saved)(); await settled(page); await page.locator('.line').nth(i).focus() }
+  const enter = () => page.keyboard.press('Enter')
+  const replays = {
+    '판을 열 때': [open('#36', { done }), async () => {}],
+    '끝없는 패배를 열 때': [open('#endless', { endless: { run: 'abc', n: 1, left: 12 } }), async () => {}],
+    '되돌릴 때': [from('#36', { done }, first), enter],
+    '이길 때': [from('#36', { done, tries: tries(36, [first]) }, second), enter],
+    '테이프가 떨어질 때': [from('#endless', { endless: { run: 'abc', n: 3, left: 1 } }, 0), enter],
+  }
+  let moved = 0
+  for (const [name, [ready, act]] of Object.entries(replays)) {
+    const { tried: n, lost: gone } = await tabDuring(page, ready, act, shown)
+    assert.ok(n > 0, `${name}: 옮겨 갈 곳이 없다`)
+    assert.deepEqual(gone, [], `${name}: 다시 보여 주는 동안 옮긴 초점을 잃는다`)
+    moved += n
+  }
+  await replays['이길 때'][0]()
+  await beat()
+  await page.getByRole('button', { name: '다시 보기' }).focus()
+  await enter()
+  await page.getByRole('button', { name: /판 고르기로/ }).focus()
+  await shown()
+  assert.match(await page.evaluate(() => document.activeElement.textContent), /판 고르기로/, '이긴 판을 다시 보는 동안 고른 줄')
+  console.log(`다시 보여 주는 동안 Tab 으로 ${moved}번 옮겨 초점 확인`)
   await page.context().close()
 }
 
