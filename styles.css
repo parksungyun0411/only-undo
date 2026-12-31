@@ -21,6 +21,8 @@
 body { margin: 0; min-height: 100dvh; background: var(--desk); }
 h1, h2, p { margin: 0; }
 h1:focus { outline: none; }
+#unsaved { padding: 10px 16px; background: var(--ink); color: var(--paper); font-size: .95rem; word-break: keep-all; }
+#unsaved:empty { display: none; }
 button, input { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

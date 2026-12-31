@@ -2,6 +2,7 @@
 export const TEXT = {
   ko: {
     title: '되돌리기만',
+    unsaved: '이 브라우저에 진행을 저장하지 못했다. 창을 닫거나 새로 고치면 방금 한 것이 사라진다.',
     'title.lead': '앞사람이 {n}번 졌다.\n할 수 있는 일은 되돌리기뿐이다.',
     'title.done': '앞사람은 이제 진 적이 없다.',
     'title.go': '되돌리기',
@@ -134,6 +135,7 @@ export const TEXT = {
   },
   en: {
     title: 'Only Undo',
+    unsaved: 'This browser could not save your progress. Closing or reloading the page will lose what you just did.',
     'title.lead': 'The last player lost {n} times.\nAll you can do is undo.',
     'title.done': 'The last player has never lost.',
     'title.go': 'Undo',

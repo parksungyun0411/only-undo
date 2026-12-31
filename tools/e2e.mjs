@@ -8,6 +8,7 @@ import { TEXT } from '../src/i18n.js'
 import { LEVELS, dailySpec, endlessSpec, lessons } from '../src/levels.js'
 import { today } from '../src/progress.js'
 import { solve } from '../src/solver.js'
+import { pressEach, blocked, full } from './checks.mjs'
 
 const playwright = await import(process.env.PLAYWRIGHT ?? 'playwright')
 const [base = 'http://localhost:8000/', shots] = process.argv.slice(2)
@@ -15,9 +16,10 @@ const browser = await playwright[process.env.BROWSER ?? 'chromium'].launch()
 const problems = []
 const only = process.env.ONLY?.split(',') // 예: ONLY=3,4 로 일부 단계만
 
-async function visit({ width = 390, height = 780, ...rest } = {}) {
+async function visit({ width = 390, height = 780, init, ...rest } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: 'ko-KR', deviceScaleFactor: 2, ...rest })
   const page = await context.newPage()
+  if (init) await page.addInitScript(init)
   // chrome:// 는 페이지가 아니라 Playwright 가 Firefox 안에 넣은 코드의 경고다
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.location().url.startsWith('chrome://') && problems.push(m.text()))
   page.on('pageerror', (e) => problems.push(String(e)))
@@ -308,6 +310,199 @@ if (!only || only.includes('6')) {
   assert.equal(await page.locator('button').count(), 0, '오래된 브라우저에서는 안내만 보인다')
   console.log('끼어들기, 단축키, 탭 두 개, 오래된 브라우저 안내 확인')
   await page.context().close()
+}
+
+const everyWin = Object.fromEntries(LEVELS.map((l) => [l.id, { presses: l.k, hints: 0 }]))
+const seed = (page, saved) => page.evaluate((text) => { window.full = false; localStorage['only-undo'] = text }, typeof saved === 'string' ? saved : JSON.stringify(saved))
+const reopen = async (page, hash = '') => { await page.goto('about:blank'); await page.goto(base + hash) }
+
+// 7. 누를 수 있는 것을 모두 자판으로 눌러 보고, 그때마다 초점이 남는지
+if (!only || only.includes('7')) {
+  const page = await visit({ width: 1100, height: 800, reducedMotion: 'reduce' })
+  const quiet = async () => {
+    await page.waitForTimeout(40)
+    await page.waitForFunction(() => !document.querySelector('.loading') && (!document.querySelector('.play') || document.querySelector('.play.settled')), null, { timeout: 15000 })
+  }
+  const screen = (hash, saved = {}, then = async () => {}) => async () => {
+    await seed(page, { lang: 'ko', sound: false, ...saved })
+    await reopen(page, hash)
+    await page.waitForSelector('#sheet button')
+    await quiet()
+    await then()
+  }
+  const def = LEVELS.find((l) => l.id === 36)
+  const [first, second] = answer(def)
+  const done = { 40: { presses: 1, hints: 0 }, 39: { presses: 1, hints: 0 } }
+  const tries = (key, undone = []) => ({ [key]: { presses: 1, hints: 0, marks: [], undone } })
+  const beat = () => win(page, [second])
+  const screens = {
+    '처음 온 첫 화면': screen(''),
+    '이어서 할 첫 화면': screen('', { done, endless: { run: 'abc', n: 2, left: 5 } }),
+    '판 고르기': screen('#list', { done }),
+    '다 이긴 판 고르기': screen('#list', { done: everyWin }),
+    '정말 지울지 묻는 판 고르기': screen('#list', { done }, () => page.getByRole('button', { name: /진행 지우기/ }).click()),
+    '판의 처음': screen('#36', { done }),
+    '하나를 되돌린 판': screen('#36', { done, tries: tries(36, [first]) }),
+    '이긴 판': screen('#36', { done, tries: tries(36, [first]) }, beat),
+    '결과를 복사한 판': screen('#36', { done, tries: tries(36, [first]) }, async () => { await beat(); await page.getByRole('button', { name: /결과를 혼자 봤다/ }).click() }),
+    '오늘의 패배': screen('#daily'),
+    '끝없는 패배': screen('#endless', { endless: { run: 'abc', n: 1, left: 12 } }),
+    '테이프가 한 칸 남은 끝없는 패배': screen('#endless', { endless: { run: 'abc', n: 1, left: 1 } }),
+    '테이프를 다 쓴 끝없는 패배': screen('#endless', { endless: { run: 'abc', n: 1, left: 0 } }),
+    '끝': screen('#end', { done: everyWin }),
+    '꺼진 화면': screen('#end', { done: everyWin }, () => page.click('.main')),
+  }
+  let tried = 0
+  const lost = []
+  for (const [name, ready] of Object.entries(screens)) {
+    for (const key of /하나를|^이긴/.test(name) ? ['Enter', 'Control+z', 'Backspace', 'ArrowRight'] : ['Enter']) {
+      const found = await pressEach(page, ready, quiet, key)
+      assert.ok(found.tried > 0, `${name}: 누를 것이 없다`)
+      tried += found.tried
+      if (found.lost.length) lost.push(`${name}: ${found.lost.join(', ')}`)
+    }
+  }
+  assert.deepEqual(lost, [], '누른 뒤 초점을 잃는다')
+  console.log(`화면 ${Object.keys(screens).length}가지에서 자판으로 ${tried}번 눌러 초점 확인`)
+  await page.context().close()
+}
+
+// 8. 저장소가 막히거나 꽉 차거나 망가져도 이번 방문의 진행과 설정은 남는지
+if (!only || only.includes('8')) {
+  const size = { width: 1100, height: 800, reducedMotion: 'reduce' }
+  const stored = (page) => page.evaluate(() => JSON.parse(localStorage['only-undo']))
+  const move = async (page, hash, selector) => { await page.evaluate((h) => { location.hash = h }, hash); await page.waitForSelector(selector) }
+  const beat = async (page, id) => {
+    await page.evaluate((h) => { location.hash = h }, id)
+    await opened(page, `${id}번째 패배`)
+    await win(page, answer(LEVELS.find((l) => l.id === id)))
+  }
+  const counted = async (page) => { await move(page, 'list', '.list'); return page.locator('.game.won').count() }
+  const muted = (page) => page.getByRole('button', { name: /소리가 꺼졌다/ }).count()
+  const told = async (page) => (await page.locator('#unsaved').allTextContents()).join('') !== ''
+  const mute = async (page) => { await page.getByRole('button', { name: /소리가 켜졌다/ }).click(); await page.getByRole('button', { name: /소리가 꺼졌다/ }).waitFor() }
+  const erase = async (page) => {
+    await move(page, 'list', '.list')
+    await page.getByRole('button', { name: /진행 지우기/ }).click()
+    await page.getByRole('button', { name: /정말 지우기/ }).click()
+  }
+  const old = { lang: 'ko', sound: true, done: { 40: { presses: 7, hints: 1 } }, presses: 7 }
+
+  /** 소리를 끄고, 세 판과 끝없는 패배 한 판을 이기고, 말을 바꾼 뒤에 모두 그대로인지 */
+  async function stay(page, name) {
+    await mute(page)
+    for (const id of [40, 39, 38]) await beat(page, id)
+    assert.equal(await counted(page), 3, `${name}: 이긴 판이 사라졌다`)
+    assert.equal(await page.locator('.game.open').count(), 3, `${name}: 다음 판이 열리지 않았다`)
+    assert.equal(await muted(page), 1, `${name}: 끈 소리가 다시 켜졌다`)
+    await page.evaluate(() => { Math.random = () => 0.5; location.hash = 'endless' })
+    await opened(page, '끝없는 패배 1판째')
+    const { seed, spec } = endlessSpec((0.5).toString(36).slice(2, 8), 0)
+    await win(page, answer(generate(seed, spec)))
+    await move(page, '', '.title .main')
+    await page.getByRole('button', { name: /2판째 이어서 · 최고 1판/ }).waitFor({ timeout: 3000 })
+    await page.getByRole('button', { name: /English/ }).click()
+    await page.getByRole('button', { name: /Unmute/ }).click()
+    assert.deepEqual([await page.evaluate(() => document.documentElement.lang), await page.getByRole('button', { name: /Sound came on/ }).count()], ['en', 1], `${name}: 고른 말이나 소리가 되돌아갔다`)
+  }
+  const rows = {
+    async '저장소가 막힘'(name) {
+      const page = await visit({ ...size, init: blocked })
+      await stay(page, name)
+      assert.ok(await told(page), '저장하지 못한다는 안내가 없다')
+      return page
+    },
+    async '처음 왔는데 꽉 참'(name) {
+      const page = await visit({ ...size, init: full })
+      await stay(page, name)
+      assert.ok(await told(page), '저장하지 못한다는 안내가 없다')
+      return page
+    },
+    async '예전 진행이 있고 꽉 참, 뒤에 공간이 남'(name) {
+      const page = await visit({ ...size, init: full })
+      await seed(page, old)
+      await reopen(page)
+      await stay(page, name)
+      assert.ok(await told(page), '저장하지 못한다는 안내가 없다')
+      assert.deepEqual(await stored(page), old)
+      await page.evaluate(() => { window.full = false })
+      await page.getByRole('button', { name: /한국어/ }).click()
+      const { lang, done, endless, best } = await stored(page)
+      assert.deepEqual([await told(page), lang, Object.keys(done).length, done[40].hints, endless.n, best], [false, 'ko', 3, 0, 1, 1], '공간이 난 뒤에도 저장되지 않는다')
+      return page
+    },
+    async '예전 진행이 있고 꽉 찼을 때 진행 지우기'() {
+      const page = await visit({ ...size, init: full })
+      await seed(page, old)
+      await reopen(page)
+      await erase(page)
+      await mute(page)
+      assert.deepEqual([await page.locator('.game.won').count(), await told(page)], [0, true], '지운 진행이 되살아났다')
+      await page.evaluate(() => { window.full = false })
+      await beat(page, 39)
+      const { done, sound, presses } = await stored(page)
+      assert.deepEqual([Object.keys(done), sound, presses], [['39'], false, answer(LEVELS.find((l) => l.id === 39)).length])
+      return page
+    },
+    async '망가진 값'() {
+      const page = await visit(size)
+      const odd = '{"lang":3,"sound":"x","done":[1],"daily":"x","tries":7,"known":{},"endless":[],"best":"x","presses":-1}'
+      for (const text of [odd, '', '{', '[]', 'null', '"글"']) {
+        await seed(page, text)
+        await reopen(page)
+        assert.equal(await counted(page), 0, text)
+        await beat(page, 40)
+        assert.deepEqual(Object.keys((await stored(page)).done), ['40'], text)
+        // 쓰는 도중에 읽을 수 없게 되어도 이번 방문의 진행은 남는다
+        await seed(page, text === odd ? '' : text)
+        await beat(page, 39)
+        assert.deepEqual(Object.keys((await stored(page)).done), ['39', '40'], `쓰는 도중 ${text}`)
+      }
+      assert.ok(!(await told(page)))
+      return page
+    },
+    async '첫 배포 때의 형식'() {
+      const page = await visit(size)
+      await seed(page, { lang: 'ko', sound: false, done: old.done, daily: {}, tries: { 39: { presses: 2, hints: 1, marks: ['3'] } }, endless: { run: 'k3x', n: 4, left: 9 }, best: 4, presses: 9 })
+      await reopen(page)
+      await page.getByRole('button', { name: /5판째 이어서 · 최고 4판/ }).waitFor()
+      assert.deepEqual([await muted(page), await counted(page)], [1, 1])
+      await beat(page, 39)
+      const { done, best, endless } = await stored(page)
+      assert.deepEqual([Object.keys(done), done[39].hints, best, endless.n], [['39', '40'], 1, 4, 4])
+      return page
+    },
+    async '탭 두 개, 한쪽만 꽉 참, 진행 지우기'() {
+      const page = await visit({ ...size, init: full })
+      const other = await page.context().newPage()
+      await other.goto(base)
+      await beat(page, 40)
+      await move(page, '', '.title .main')
+      await mute(other)
+      await page.getByRole('button', { name: /소리가 꺼졌다/ }).waitFor({ timeout: 3000 })
+      await beat(other, 39)
+      assert.equal(await counted(page), 2, '다른 탭이 저장하자 이 탭의 진행이 사라졌다')
+      await page.evaluate(() => { window.full = false })
+      await beat(page, 38)
+      const now = await stored(page)
+      assert.deepEqual([Object.keys(now.done), now.sound], [['38', '39', '40'], false])
+      // 한 탭에서 지운 진행은 꽉 찬 다른 탭이 다시 저장해도 되살아나지 않는다
+      await page.evaluate(() => { window.full = true })
+      await move(page, '', '.title .main')
+      await page.getByRole('button', { name: /소리 켜기/ }).click()
+      await erase(other)
+      await page.waitForFunction(() => /40번/.test(document.querySelector('.lead').textContent), null, { timeout: 3000 })
+      await page.evaluate(() => { window.full = false })
+      await page.getByRole('button', { name: /소리 끄기/ }).click()
+      assert.deepEqual((await stored(page)).done, {})
+      return page
+    },
+  }
+  for (const [name, run] of Object.entries(rows)) {
+    const page = await run(name)
+    console.log(`저장: ${name}`)
+    await page.context().close()
+  }
 }
 
 await browser.close()

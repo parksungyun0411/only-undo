@@ -3,21 +3,20 @@ import { describe, it } from 'node:test'
 import { LEVELS } from '../src/levels.js'
 import { ROLL, better, isOpen, isPerfect, mark, nextLevel, openSave, parseSave, refund, shareText, today } from '../src/progress.js'
 
-const memory = (text = null) => ({ text, getItem() { return this.text }, setItem(_, v) { this.text = v } })
+const memory = (text = null) => ({ text, full: false, getItem() { return this.text }, setItem(_, v) { if (this.full) throw new Error('꽉 참'); this.text = v } })
+const win = (id) => (d) => { d.done[id] = { presses: 1, hints: 0 } }
 const doneUpTo = (last) => Object.fromEntries(LEVELS.filter((l) => l.id >= last).map((l) => [l.id, { presses: 1, hints: 0 }]))
 
 describe('저장', () => {
   it('쓴 것을 그대로 다시 읽는다', () => {
     const storage = memory()
     const a = openSave(storage)
-    a.data.done[40] = { presses: 1, hints: 0 }
-    a.data.sound = false
-    a.data.daily['2026-12-30'] = { presses: 4, hints: 1, marks: ['✕', '⚑'] }
-    a.write()
+    a.change(win(40))
+    a.change((d) => { d.sound = false; d.daily['2026-12-30'] = { presses: 4, hints: 1, marks: ['✕', '⚑'] } })
     assert.deepEqual(openSave(storage).data, a.data)
   })
   it('깨진 저장 내용은 버리고 쓸 수 있는 것만 남긴다', () => {
-    for (const bad of [null, '', '{', '[]', '3', 'null']) assert.deepEqual(parseSave(bad).done, {})
+    for (const bad of [null, '', '{', '[]', '3', 'null']) assert.equal(parseSave(bad), null)
     const d = parseSave(JSON.stringify({ lang: 'fr', best: -1, presses: 'x', done: { 40: { presses: 2, hints: 0 }, 41: { presses: 1, hints: 0 }, 39: { presses: 'a', hints: 0 }, 38: null }, daily: { 어제: { presses: 1, hints: 0, marks: [] }, '2026-01-01': { presses: 1, hints: 0 } } }))
     assert.deepEqual([d.lang, d.best, d.presses, Object.keys(d.done), d.daily], [null, 0, 0, ['40'], {}])
   })
@@ -40,9 +39,35 @@ describe('저장', () => {
     const blocked = { getItem() { throw new Error('막힘') }, setItem() { throw new Error('막힘') } }
     for (const storage of [blocked, null]) {
       const s = openSave(storage)
-      assert.doesNotThrow(() => s.write())
       assert.equal(s.data.sound, true)
+      s.change(win(40))
+      s.change((d) => { d.sound = false })
+      assert.deepEqual([s.data.sound, Object.keys(s.data.done), s.failed], [false, ['40'], true])
     }
+  })
+  it('공간이 꽉 차 쓰기만 실패해도 이번 방문의 진행이 남고, 다시 써지면 한꺼번에 저장한다', () => {
+    const storage = memory('{"lang":"ko","done":{"40":{"presses":3,"hints":1}},"presses":3}')
+    const s = openSave(storage)
+    storage.full = true
+    s.change((d) => { d.lang = 'en' })
+    s.change((d) => { win(39)(d); d.presses++ })
+    storage.text = '{"lang":"ko","done":{"40":{"presses":3,"hints":1},"38":{"presses":1,"hints":0}},"presses":5}' // 그사이 다른 탭이 저장했다
+    s.read()
+    assert.deepEqual([s.data.lang, Object.keys(s.data.done), s.data.presses, s.failed], ['en', ['38', '39', '40'], 6, true])
+    storage.full = false
+    s.change((d) => { d.sound = false })
+    const { lang, sound, done, presses } = openSave(storage).data
+    assert.deepEqual([lang, sound, Object.keys(done), presses, s.failed], ['en', false, ['38', '39', '40'], 6, false])
+  })
+  it('쓰는 도중에 저장된 값이 지워지거나 깨져도 이번 방문의 진행은 남는다', () => {
+    const storage = memory()
+    const s = openSave(storage)
+    s.change(win(40))
+    for (const [n, bad] of [null, '{', '3'].entries()) {
+      storage.text = bad
+      s.change(win(39 - n))
+    }
+    assert.deepEqual(Object.keys(openSave(storage).data.done), ['37', '38', '39', '40'])
   })
 })
 
@@ -50,11 +75,8 @@ describe('탭 두 개', () => {
   it('다른 탭이 쓴 진행을 다시 읽어 합친다', () => {
     const storage = memory()
     const [a, b] = [openSave(storage), openSave(storage)]
-    a.data.done[40] = { presses: 1, hints: 0 }
-    a.write()
-    b.read()
-    b.data.done[39] = { presses: 1, hints: 0 }
-    b.write()
+    a.change(win(40))
+    b.change(win(39)) // 바뀌었다는 알림을 받기 전이어도 남는다
     assert.deepEqual(Object.keys(openSave(storage).data.done), ['39', '40'])
   })
 })

@@ -55,8 +55,9 @@ export function createPlay(options) {
   const tape = el('div', { class: 'tape', role: 'group', 'aria-label': t('play.tape'), onkeydown: walk }, lines)
   const rows = el('div', { class: 'rows' })
 
+  const title = el('h1', { tabindex: -1 }, head)
   const root = el('section', { class: 'play' },
-    el('header', { class: 'head' }, el('h1', { tabindex: -1 }, head), verdict),
+    el('header', { class: 'head' }, title, verdict),
     notes.length > 0 && el('div', { class: 'note' }, notes.map((note) => el('p', {}, note))),
     el('div', { class: 'stage' },
       el('div', { class: 'view' }, board.root, el('div', { class: 'seek' }, seek, again)),
@@ -155,8 +156,8 @@ export function createPlay(options) {
     report.textContent = summary()
     announce(`${won() ? `${t('play.won')}. ` : ''}${summary()}`)
     drawRows()
-    // 이기면 기록 줄이 잠기면서 초점이 사라진다. 그때만 다음 판 줄로 옮겨서 Enter 로 이어 갈 수 있게 한다.
-    const lost = document.activeElement === document.body || lines.includes(document.activeElement)
+    // 제목에 맡겨 둔 초점은 다음 판 줄로 옮겨서 Enter 로 이어 갈 수 있게 한다.
+    const lost = document.activeElement === document.body || document.activeElement === title
     if ((won() || broke()) && lost) rows.querySelector('button').focus({ preventScroll: true })
     sound[run.end]()
   }
@@ -199,7 +200,8 @@ export function createPlay(options) {
     lines.forEach((b) => b.classList.remove('hinted'))
     drawTape()
     // 끝난 판은 다 보여 준 뒤에 줄을 새로 그린다. 그때까지 옛 줄을 잠가 두지 않으면 이긴 판을 되물릴 수 있다.
-    if (won() || broke()) rows.inert = true
+    // 잠긴 줄에서는 초점이 사라지므로 그동안 제목에 둔다.
+    if (won() || broke()) { rows.inert = true; title.focus({ preventScroll: true }) }
     else drawRows()
     replay(from)
   }

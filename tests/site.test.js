@@ -21,7 +21,7 @@ describe('글', () => {
     const code = sources.filter((f) => f !== 'src/i18n.js').map(read).join('\n')
     const called = new Set([...code.matchAll(/'((?:row|title|list|play|end|say|entry|board|note|off|share)\.[\w.]+)'/g)].map((m) => m[1]))
     for (const key of called) assert.ok(key in TEXT.ko, key)
-    const dynamic = [...CHAPTERS.map((c) => `chapter.${c.id}`), ...LEVELS.map((l) => `note.${l.id}`), ...['R', 'L', 'U', 'D'].map((d) => `entry.${d}`), 'end.pit', 'end.clock', 'title', ...['piece', 'flag', 'wall', 'pit', 'crack', 'box', 'clock'].map((k) => `board.${k}`)]
+    const dynamic = [...CHAPTERS.map((c) => `chapter.${c.id}`), ...LEVELS.map((l) => `note.${l.id}`), ...['R', 'L', 'U', 'D'].map((d) => `entry.${d}`), 'end.pit', 'end.clock', 'title', 'unsaved', ...['piece', 'flag', 'wall', 'pit', 'crack', 'box', 'clock'].map((k) => `board.${k}`)]
     for (const key of Object.keys(TEXT.ko)) assert.ok(called.has(key) || dynamic.includes(key), `안 쓰는 글: ${key}`)
   })
 })

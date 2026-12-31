@@ -9,10 +9,11 @@ const isCount = (n) => Number.isInteger(n) && n >= 0
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const keep = (v, ok) => (isObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, x]) => ok(k, x))) : {})
 
+/** 저장된 글자를 읽는다. 비었거나 깨졌으면 null */
 export function parseSave(text) {
   let raw
-  try { raw = JSON.parse(text) } catch { raw = null }
-  if (!isObject(raw)) raw = {}
+  try { raw = JSON.parse(text) } catch { return null }
+  if (!isObject(raw)) return null
   const result = (r) => isObject(r) && isCount(r.presses) && isCount(r.hints)
   const isLevel = (id) => LEVELS.some((l) => String(l.id) === id)
   const isTry = (r) => result(r) && Array.isArray(r.marks) && (r.undone === undefined || (Array.isArray(r.undone) && r.undone.every(isCount)))
@@ -29,16 +30,33 @@ export function parseSave(text) {
   }
 }
 
-/** 저장소를 쓸 수 없는 환경(비공개 창 등)에서는 이번 방문 동안만 기억한다. */
+/**
+ * 저장할 때마다 저장된 값을 다시 읽고 이 탭이 바꾼 것만 그 위에 더하므로, 탭을 여러 개 열어도 서로의 진행을 지우지 않는다.
+ * 쓰지 못한 변경은 들고 있다가 다음에 다시 더한다. 저장이 막히거나 공간이 모자라도 이번 방문 동안은 남는다.
+ */
 export function openSave(storage) {
-  const data = {}
+  const data = parseSave('{}')
+  let unsaved = []
   const read = () => {
-    let text = null
-    try { text = storage.getItem(KEY) } catch { /* 막혀 있으면 빈 기록으로 시작한다 */ }
-    Object.assign(data, parseSave(text))
+    let saved = null
+    try { saved = parseSave(storage.getItem(KEY)) } catch { /* 막혀 있으면 지금 값을 그대로 쓴다 */ }
+    if (!saved) return
+    Object.assign(data, saved, { lang: saved.lang ?? data.lang })
+    for (const change of unsaved) change(data)
   }
   read()
-  return { data, read, write() { try { storage.setItem(KEY, JSON.stringify(data)) } catch { /* 저장만 못 할 뿐 게임은 된다 */ } } }
+  return {
+    data,
+    read,
+    get failed() { return unsaved.length > 0 },
+    /** change 는 data 를 받아 고친다. 나중에 다시 부를 수 있으므로 화면의 상태를 읽지 않는다. */
+    change(change) {
+      read()
+      change(data)
+      unsaved.push(change)
+      try { storage.setItem(KEY, JSON.stringify(data)); unsaved = [] } catch { /* failed 로 알린다 */ }
+    },
+  }
 }
 
 /** 같은 판을 다시 풀면 더 나은 쪽을 남긴다. 힌트를 안 쓴 쪽이 먼저, 그다음은 누른 횟수가 적은 쪽. */
