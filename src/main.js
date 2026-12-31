@@ -75,15 +75,15 @@ const langRow = () => {
 }
 const homeRow = () => undoRow(t('row.home'), t('row.home.do'), () => go(''))
 
-function shareRow(text) {
-  const row = undoRow(t('row.share'), t('row.share.do'), async () => {
+function shareRow(text, label = t('row.share.do')) {
+  const row = undoRow(t('row.share'), label, async () => {
     const what = row.querySelector('.what')
     try {
       await navigator.clipboard.writeText(text)
       what.textContent = t('row.shared')
     } catch {
       what.textContent = t('row.shareFail')
-      if (!row.nextElementSibling?.matches('.share')) row.after(el('textarea', { class: 'share', readonly: true, rows: 4, 'aria-label': t('row.share.do') }, text))
+      if (!row.nextElementSibling?.matches('.share')) row.after(el('textarea', { class: 'share', readonly: true, rows: 4, 'aria-label': label }, text))
     }
     announce(what.textContent)
   })
@@ -176,8 +176,8 @@ function campaign(id) {
 /** 판을 만드는 데 0.5초쯤 걸릴 수 있어서, 안내를 먼저 그린 다음에 만든다. */
 function print({ seed, spec }, then) {
   show(el('section', { class: 'loading' }, el('p', {}, t('say.loading'))))
-  const here = location.hash
-  setTimeout(() => { if (location.hash === here) then(generate(seed, spec)) }, 30)
+  const note = sheet.firstChild
+  setTimeout(() => { if (note.isConnected) then(generate(seed, spec)) }, 30)
 }
 
 function daily() {
@@ -187,7 +187,7 @@ function daily() {
   // 공유하는 것은 그날 처음 푼 기록이다. 다시 들어왔을 때도 복사할 수 있다.
   const share = () => {
     const first = data.daily[date]
-    return first && shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` }))
+    return first && shareRow(shareText({ title: t('title'), head: t('play.daily', { date }), marks: first.marks, foot: t('share.foot', { n: first.presses, h: first.hints }), url: `${url()}#daily` }), t('row.share.first'))
   }
   print(dailySpec(date), (def) => open({
     def, head: t('play.daily', { date }), notes: teach(def), tailRows: () => [share(), homeRow(), soundRow()],
@@ -198,6 +198,14 @@ function daily() {
     },
     wonRows: () => [share(), undoRow(t('row.again'), t('row.again.do'), render), homeRow(), soundRow()],
   }))
+}
+
+/** 끝없는 패배를 다른 탭에서 이어 갔다. 여기서 옛 판을 더 누르면 그 탭의 진행을 덮어쓰므로 멈춘다. */
+function moved() {
+  play?.stop()
+  play = null
+  show(el('section', { class: 'moved' }, undoRow(t('row.moved'), t('row.moved.do'), render, { class: 'main' }), homeRow()))
+  sheet.querySelector('.main').focus({ preventScroll: true })
 }
 
 /** 회차도 저장해 둔다. 나갔다 와도 같은 판을 남은 테이프로 이어서 한다. */
@@ -275,16 +283,22 @@ if ('with' in Array.prototype && 'inert' in HTMLElement.prototype) {
   addEventListener('hashchange', render)
   // 다른 탭에서 이긴 판을 이 탭이 덮어쓰지 않도록, 바뀔 때마다 다시 읽는다.
   addEventListener('storage', () => {
+    const endless = () => location.hash === '#endless' && JSON.stringify([data.endless, data.tries.endless])
+    const before = endless()
     save.read()
-    if (sheet.querySelector('.title, .list')) redraw()
+    if (endless() !== before) moved()
+    else if (sheet.querySelector('.title, .list')) redraw()
     drawSound()
   })
   addEventListener('keydown', (e) => {
+    // Enter 를 누르고 있으면 브라우저가 버튼을 거듭 누른다. 되돌리기는 테이프를 쓰므로 한 번만 듣는다.
+    if (e.repeat && e.key === 'Enter') return e.preventDefault()
     // 한글 입력 상태에서는 Z 자리의 글자가 'ㅋ' 으로 들어온다.
     const z = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'z' : e.code === 'KeyZ'
     const undoKey = z && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
-    if (e.repeat || !(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
-    e.preventDefault()
+    if (!(undoKey || e.key === 'Backspace') || e.target.matches('textarea')) return
+    e.preventDefault() // 거듭 들어온 것도 막는다. WebKit 은 Backspace 를 누르고 있으면 앞 화면으로 나간다.
+    if (e.repeat) return
     if (play) play.undoKey()
     else sheet.querySelector('.main')?.click()
   })

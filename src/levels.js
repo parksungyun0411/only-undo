@@ -104,7 +104,7 @@ export function lessons({ map, tape }) {
   ].filter(([, needed]) => needed).map(([id]) => id)
 }
 
-/** 오늘의 패배. 요일마다 장치가 다르고, 토요일과 일요일은 세 개를 되돌린다. */
+/** 오늘의 패배. 요일마다 나오는 장치가 정해져 있고, 토요일과 일요일은 세 개를 되돌린다. */
 const WEEK = [
   { w: 5, h: 5, moves: 8, k: 3, harm: 1, twin: 1, hard: true }, // 일
   { w: 5, h: 5, moves: 6, k: 2, hard: true }, // 월

@@ -12,7 +12,7 @@ const PACE = 135 // 한 줄을 다시 보여 주는 시간(ms)
  * options
  *   def 판, head 제목, notes 설명들, t 글 꺼내기, announce 화면 낭독기에 알리기
  *   roll 끝없는 패배에서 남은 테이프 { left } 또는 null, hintCost 그때 힌트에 드는 칸 수
- *   saved 앞서 나갔다가 다시 들어왔으면 그때까지의 횟수와 되돌린 줄들
+ *   saved 앞서 나갔다가 다시 들어왔으면 그때까지의 횟수, 되돌린 줄들, 값을 낸 힌트(hinted)
  *   onUse(saved, kind) 되돌리거나('undo') 살리거나('redo') 힌트('hint')를 썼을 때, onWin(result) 이겼을 때 바로
  *   wonRows(result) 이긴 뒤에 보일 줄들, brokeRows() 테이프가 떨어졌을 때 보일 줄들, tailRows 늘 보이는 줄들
  */
@@ -27,6 +27,7 @@ export function createPlay(options) {
   if (undone.size > level.k || before.some((i) => i >= level.tape.length) || run.end === 'win') {
     undone = new Set()
     run = simulate(level)
+    delete counts.hinted
   }
   let shown = 0
   let timer = 0
@@ -97,10 +98,11 @@ export function createPlay(options) {
     rows.inert = false
     if (won()) return rows.replaceChildren(...options.wonRows(result))
     if (broke()) return rows.replaceChildren(...options.brokeRows())
-    const short = roll && roll.left <= hintCost
+    const costs = roll && result.hinted === undefined // 값을 낸 힌트는 줄을 바꿀 때까지 다시 볼 수 있다
+    const short = costs && roll.left <= hintCost
     rows.replaceChildren(...[
       undone.size > 0 && undoRow(t('row.clear', { n: undone.size }), t('row.clear.do'), clear),
-      undoRow(t('row.stuck'), short ? t('row.stuck.short', { n: hintCost }) : roll ? t('row.stuck.cost', { n: hintCost }) : t('row.stuck.do'), help, { disabled: short }),
+      undoRow(t('row.stuck'), short ? t('row.stuck.short', { n: hintCost }) : costs ? t('row.stuck.cost', { n: hintCost }) : t('row.stuck.do'), help, { disabled: short }),
       ...options.tailRows(),
     ].filter(Boolean))
   }
@@ -192,6 +194,7 @@ export function createPlay(options) {
    */
   function change(next, record = () => {}) {
     const before = run
+    delete result.hinted
     undone = next
     run = simulate(level, undone)
     record()
@@ -237,9 +240,13 @@ export function createPlay(options) {
     finish() // 보여 주던 중이면 결과 문구가 힌트를 덮어쓴다
     const { wrong, line } = hint(level, undone)
     if (line === null) return
-    result.hints++
-    if (roll) { roll.left -= hintCost; drawTape() }
-    used('hint')
+    // 줄을 바꾸지 않고 다시 누르면 같은 힌트다. 다시 보여 주되 값은 받지 않는다.
+    if (result.hinted !== line) {
+      result.hinted = line
+      result.hints++
+      if (roll) { roll.left -= hintCost; drawTape() }
+      used('hint')
+    }
     lines.forEach((b) => b.classList.remove('hinted'))
     lines[line].classList.add('hinted')
     const text = t(wrong ? 'say.hintWrong' : 'say.hint', { n: line + 1 })

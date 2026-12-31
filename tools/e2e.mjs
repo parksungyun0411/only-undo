@@ -505,6 +505,122 @@ if (!only || only.includes('8')) {
   }
 }
 
+// 9. 결과에 적는 말, 누르고 있는 Enter, 같은 힌트, 끝없는 패배를 열어 둔 탭 두 개
+if (!only || only.includes('9')) {
+  const page = await visit({ width: 1100, height: 800, reducedMotion: 'reduce' })
+  const stored = () => page.evaluate(() => JSON.parse(localStorage['only-undo']))
+  const line = (i, on = page) => on.locator('.line').nth(i)
+  const report = () => page.locator('.report').textContent()
+  const left = async (on = page) => Number((await on.locator('.tickets').textContent()).match(/테이프 (\d+)칸/)[1])
+  const stuck = () => page.getByRole('button', { name: /막혔다/ }).click()
+  const hold = async (key) => { for (let i = 0; i < 8; i++) await page.keyboard.down(key); await page.keyboard.up(key) } // 브라우저는 둘째부터 거듭 누름으로 받는다
+  const round = (n) => { const { seed, spec } = endlessSpec('abc', n); return generate(seed, spec) }
+  const endless = async (n, more = {}) => {
+    await seed(page, { lang: 'ko', sound: false, done: everyWin, endless: { run: 'abc', n, left: 12 }, ...more })
+    await reopen(page, '#endless')
+    await opened(page, `끝없는 패배 ${n + 1}판째`)
+  }
+  const def = LEVELS.find((l) => l.id === 36)
+  const [first, second] = answer(def)
+  await seed(page, { lang: 'ko', sound: false, done: { 40: { presses: 1, hints: 0 }, 39: { presses: 1, hints: 0 } } })
+
+  // 같은 판을 다시 풀 때마다 그 판에서 누른 횟수를 적고, 목록에는 가장 나은 기록이 남는다
+  for (const [what, wasted, hints, text, mark, best] of [
+    ['처음', 3, 0, '5번 눌러서 되돌렸다. 2번이면 됐다.', '○', [5, 0]],
+    ['같음', 3, 0, '5번 눌러서 되돌렸다. 2번이면 됐다.', '○', [5, 0]],
+    ['더 나음', 1, 0, '3번 눌러서 되돌렸다. 2번이면 됐다.', '○', [3, 0]],
+    ['가장 적음', 0, 0, '2번 눌러서 되돌렸다. 한 번도 헛손질하지 않았다.', '◎', [2, 0]],
+    ['더 못함', 2, 0, '4번 눌러서 되돌렸다. 2번이면 됐다.', '◎', [2, 0]],
+    ['힌트를 씀', 0, 1, '2번 눌러서 되돌렸다. 힌트 1번.', '◎', [2, 0]],
+  ]) {
+    await reopen(page, '#36')
+    await opened(page, '36번째 패배')
+    for (let i = 0; i < wasted * 2; i++) await line(first).click()
+    if (hints) await stuck()
+    await win(page, [first, second])
+    assert.equal(await report(), text, `본편 ${what}`)
+    const { done } = await stored()
+    assert.deepEqual([done[36].presses, done[36].hints], best, `본편 ${what}: 남는 기록`)
+    await reopen(page, '#list')
+    assert.equal(await page.getByRole('button', { name: /^36번째 패배/ }).locator('span').textContent(), mark, `본편 ${what}: 목록`)
+  }
+  for (const [what, n, best, then] of [['처음', 0, 0, 1], ['더 적음', 0, 3, 3], ['같음', 2, 3, 3], ['더 많음', 3, 3, 4]]) {
+    await endless(n, { best })
+    await win(page, answer(round(n)))
+    await reopen(page)
+    await page.getByRole('button', { name: `${n + 2}판째 이어서 · 최고 ${then}판` }).waitFor({ timeout: 3000 }).catch(() => assert.fail(`끝없는 패배 ${what}`))
+  }
+  // 오늘의 패배는 몇 번을 다시 풀어도 처음 이긴 결과를 복사하고, 버튼에 그렇게 적는다
+  const day = dailySpec(today())
+  const picked = answer(generate(day.seed, day.spec))
+  const copies = []
+  for (const wasted of [1, 0, 1, 2]) {
+    await reopen(page, '#daily')
+    await settled(page)
+    for (let i = 0; i < wasted * 2; i++) await line(picked[0]).click()
+    await win(page, picked)
+    await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
+    await page.getByRole('button', { name: /처음 이긴 결과 복사/ }).click({ timeout: 3000 })
+    copies.push(await page.evaluate(() => window.copied))
+  }
+  assert.match(copies[0], new RegExp(`되돌리기 ${picked.length + 1}번 · 힌트 0번`))
+  assert.deepEqual(copies, Array(4).fill(copies[0]), '오늘의 패배에서 복사하는 결과')
+
+  // Enter 를 누르고 있어도 한 번만 되돌리고, 결과 화면을 지나치지 않는다
+  await endless(3)
+  await line(0).focus()
+  await hold('Enter')
+  assert.deepEqual([await left(), (await pressed(page)).length], [11, 1], 'Enter 를 누르고 있으면 테이프가 계속 준다')
+  await page.keyboard.down('Control')
+  await hold('z') // 되돌린 줄을 살리고
+  await page.keyboard.up('Control')
+  await hold('Backspace') // 다시 되돌린다
+  assert.equal(await left(), 10, 'Ctrl+Z 와 Backspace 도 누르고 있는 동안 한 번만 듣는다')
+  await seed(page, { lang: 'ko', sound: false, done: everyWin, tries: { 36: { presses: 1, hints: 0, marks: [], undone: [first] } } })
+  await reopen(page, '#36')
+  await opened(page, '36번째 패배')
+  await line(second).focus()
+  await hold('Enter')
+  await page.waitForTimeout(100)
+  assert.equal(await page.locator('.play.is-won').count(), 1, 'Enter 를 누르고 있으면 결과를 못 보고 지나간다')
+
+  // 줄을 바꾸지 않고 다시 누르면 같은 힌트다. 다시 보여 주되 값은 한 번만 받는다
+  await endless(3)
+  for (const again of [false, false, true]) {
+    if (again) { await page.reload(); await opened(page, '끝없는 패배 4판째') }
+    await stuck()
+    assert.equal(await page.locator('.line.hinted').count(), 1)
+    assert.match(await report(), /되돌려 보자/)
+    assert.equal(await page.getByRole('button', { name: /막혔다/ }).locator('.effect').textContent(), '힌트', '이미 값을 낸 힌트')
+    assert.deepEqual([await left(), (await stored()).tries.endless.hints], [9, 1], `같은 힌트에 값을 또 낸다${again ? '(새로 고친 뒤)' : ''}`)
+  }
+  await page.locator('.line.hinted').click()
+  await stuck()
+  assert.equal(await left(), 5, '다음 힌트는 새로 값을 낸다')
+
+  // 끝없는 패배를 연 탭이 둘이면, 한쪽에서 이어 간 순간 다른 쪽은 멈추고 옛 판으로 덮어쓰지 않는다
+  await endless(0)
+  const other = await page.context().newPage()
+  await other.goto(`${base}#endless`)
+  await opened(other, '끝없는 패배 1판째')
+  assert.equal(await page.locator('.line').count(), round(0).tape.split(' ').length, '열기만 해서는 다른 탭이 멈추지 않는다')
+  await win(other, answer(round(0)))
+  const here = (on) => on.getByRole('button', { name: /여기서 이어서 하기/ })
+  await here(page).waitFor({ timeout: 3000 })
+  assert.equal(await page.evaluate(() => document.activeElement.matches('.row.main')), true, '멈춘 탭의 초점')
+  assert.equal((await stored()).endless.n, 1)
+  await here(page).click()
+  await opened(page, '끝없는 패배 2판째')
+  const before = await left()
+  await page.locator('.line:not([data-state=void])').first().click()
+  await here(other).waitFor({ timeout: 3000 })
+  await here(other).click()
+  await opened(other, '끝없는 패배 2판째')
+  assert.deepEqual([await left(other), (await pressed(other)).length], [before - 1, 1], '옮겨 온 탭에 되돌린 줄과 테이프가 그대로 온다')
+  console.log('결과 문구, 누르고 있는 Enter, 같은 힌트, 끝없는 패배를 연 탭 두 개 확인')
+  await page.context().close()
+}
+
 await browser.close()
 assert.deepEqual([...new Set(problems)], [], '콘솔 오류나 외부 요청이 없어야 한다')
 console.log('콘솔 오류 0, 외부 요청 0')

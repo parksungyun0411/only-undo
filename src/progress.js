@@ -16,7 +16,7 @@ export function parseSave(text) {
   if (!isObject(raw)) return null
   const result = (r) => isObject(r) && isCount(r.presses) && isCount(r.hints)
   const isLevel = (id) => LEVELS.some((l) => String(l.id) === id)
-  const isTry = (r) => result(r) && Array.isArray(r.marks) && (r.undone === undefined || (Array.isArray(r.undone) && r.undone.every(isCount)))
+  const isTry = (r) => result(r) && Array.isArray(r.marks) && (r.undone === undefined || (Array.isArray(r.undone) && r.undone.every(isCount))) && (r.hinted === undefined || isCount(r.hinted))
   return {
     lang: raw.lang === 'en' || raw.lang === 'ko' ? raw.lang : null,
     sound: raw.sound !== false,
@@ -31,7 +31,8 @@ export function parseSave(text) {
 }
 
 /**
- * 저장할 때마다 저장된 값을 다시 읽고 이 탭이 바꾼 것만 그 위에 더하므로, 탭을 여러 개 열어도 서로의 진행을 지우지 않는다.
+ * 저장할 때마다 저장된 값을 다시 읽고 이 탭이 바꾼 것만 그 위에 더하므로, 탭을 여러 개 열어도 서로가 이긴 판을 지우지 않는다.
+ * 풀던 판은 나중에 누른 탭의 것이 남는다. 끝없는 패배는 회차 전체가 걸려 있어서 다른 탭이 이어 가면 화면에서 멈춘다(main.js 의 moved).
  * 쓰지 못한 변경은 들고 있다가 다음에 다시 더한다. 저장이 막히거나 공간이 모자라도 이번 방문 동안은 남는다.
  */
 export function openSave(storage) {

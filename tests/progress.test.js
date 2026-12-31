@@ -35,6 +35,11 @@ describe('저장', () => {
     assert.deepEqual(parseSave(JSON.stringify({ known: [40, 99, null, 25] })).known, [40, 25])
     assert.deepEqual(parseSave(JSON.stringify({ known: { 40: 1 } })).known, [])
   })
+  it('값을 낸 힌트를 다시 읽고, 줄 번호가 아니면 그 시도를 버린다', () => {
+    const at = (hinted) => parseSave(JSON.stringify({ tries: { endless: { presses: 0, hints: 1, marks: [], undone: [], hinted } } })).tries.endless
+    assert.equal(at(3).hinted, 3)
+    assert.equal(at('length'), undefined)
+  })
   it('저장소가 막혀 있어도 게임은 돌아간다', () => {
     const blocked = { getItem() { throw new Error('막힘') }, setItem() { throw new Error('막힘') } }
     for (const storage of [blocked, null]) {
@@ -102,6 +107,7 @@ describe('진행', () => {
     assert.equal(better(a, b), b, '힌트를 안 쓴 쪽이 낫다')
     assert.equal(better(b, c), c)
     assert.equal(better(c, b), c)
+    assert.equal(better(a, { ...a }), a, '같으면 먼저 것을 둔다')
   })
   it('최소 횟수로, 힌트 없이 풀어야 헛손질 없이 이긴 것이다', () => {
     assert.equal(isPerfect({ k: 2 }, { presses: 2, hints: 0 }), true)
